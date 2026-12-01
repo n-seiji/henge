@@ -73,6 +73,8 @@ type Runner struct {
 	// duplicate it.
 	DeveloperInstructions string
 	GitHub                TurnCredentials
+	// Google access tokens for MCP servers reached by url.
+	Google TurnCredentials
 	// The henge executable; MCP servers run behind its SQL guard when set.
 	SQLGuard string
 }
@@ -138,6 +140,16 @@ func (r *Runner) Run(
 		env, cleanup, err := r.GitHub.TurnEnv(ctx)
 		if err != nil {
 			log.Printf("codex exec: prepare the turn's GitHub credential: %v", err)
+		} else {
+			defer cleanup()
+			cmd.Env = append(cmd.Env, env...)
+		}
+	}
+	if r.Google != nil {
+		// Like GitHub's, a failure only leaves the turn without Google.
+		env, cleanup, err := r.Google.TurnEnv(ctx)
+		if err != nil {
+			log.Printf("codex exec: prepare the turn's Google access token: %v", err)
 		} else {
 			defer cleanup()
 			cmd.Env = append(cmd.Env, env...)

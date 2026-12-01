@@ -28,7 +28,7 @@ const (
 
 var envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-var botSecretEnvNames = []string{"SLACK_BOT_TOKEN", "SLACK_APP_TOKEN", "HENGE_GITHUB_TOKEN", "HENGE_GITHUB_APP_PRIVATE_KEY", "OP_SERVICE_ACCOUNT_TOKEN", "OP_CONNECT_TOKEN"}
+var botSecretEnvNames = []string{"SLACK_BOT_TOKEN", "SLACK_APP_TOKEN", "HENGE_GITHUB_TOKEN", "HENGE_GITHUB_APP_PRIVATE_KEY", "HENGE_GOOGLE_SERVICE_ACCOUNT_KEY", "OP_SERVICE_ACCOUNT_TOKEN", "OP_CONNECT_TOKEN"}
 
 type Config struct {
 	SlackBotToken              string
@@ -45,6 +45,7 @@ type Config struct {
 	GitHubToken                string
 	GitHubAPIURL               string
 	GitHubApp                  *GitHubApp
+	GoogleServiceAccount       *GoogleServiceAccount
 	CodexTimeout               time.Duration
 	MaxParallelWork            int
 	CheckoutIdleTTL            time.Duration
@@ -262,6 +263,13 @@ func load() (*Config, error) {
 	if githubApp != nil && githubApp.KeyPath != "" && !slices.Contains(protectedPaths, githubApp.KeyPath) {
 		protectedPaths = append(protectedPaths, githubApp.KeyPath)
 	}
+	googleAccount, err := loadGoogleServiceAccount()
+	if err != nil {
+		return nil, err
+	}
+	if googleAccount != nil && googleAccount.KeyPath != "" && !slices.Contains(protectedPaths, googleAccount.KeyPath) {
+		protectedPaths = append(protectedPaths, googleAccount.KeyPath)
+	}
 	// Credential stores stay out of the isolation checks below: Codex gives
 	// deny precedence over writable roots, and a root containing ~ must not
 	// fail startup.
@@ -304,6 +312,7 @@ func load() (*Config, error) {
 		GitHubToken:                strings.TrimSpace(os.Getenv("HENGE_GITHUB_TOKEN")),
 		GitHubAPIURL:               strings.TrimSpace(os.Getenv("HENGE_GITHUB_API_URL")),
 		GitHubApp:                  githubApp,
+		GoogleServiceAccount:       googleAccount,
 		CodexTimeout:               codexTimeout,
 		MaxParallelWork:            maxParallelWork,
 		CheckoutIdleTTL:            checkoutIdleTTL,

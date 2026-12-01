@@ -54,7 +54,7 @@ After installing, get the Bot Token (`xoxb-`) and the App Token for Socket Mode 
 
 Settings live in two files in the agent's directory. Neither can be read or written by Codex.
 
-- `.env` holds only secrets: the Slack tokens, and optionally `HENGE_GITHUB_TOKEN` and `HENGE_GITHUB_APP_PRIVATE_KEY`. See `.env.example`.
+- `.env` holds only secrets: the Slack tokens, and optionally `HENGE_GITHUB_TOKEN`, `HENGE_GITHUB_APP_PRIVATE_KEY` and `HENGE_GOOGLE_SERVICE_ACCOUNT_KEY`. See `.env.example`.
 - `henge.yaml` holds everything else: who may use henge, how Codex runs, what the sandbox allows, and the GitHub App. `examples/henge.yaml` lists every key with its default. Unknown keys stop startup, so a misspelled limit is not silently ignored.
 
 `henge init` writes both. Only what has no default needs a value: with the approval channel, that is the channel and one approver.
@@ -67,7 +67,7 @@ Times use the process's local time zone, so to run on Japan time, start it with 
 
 ### Keeping secrets out of `.env`
 
-`SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `HENGE_GITHUB_TOKEN`, `HENGE_GITHUB_APP_PRIVATE_KEY`, and the variables named in `HENGE_CODEX_ENV` can hold a reference instead of the secret. henge reads each reference once at startup (and again on reload) and keeps the value in memory, so `.env` holds nothing worth stealing.
+`SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `HENGE_GITHUB_TOKEN`, `HENGE_GITHUB_APP_PRIVATE_KEY`, `HENGE_GOOGLE_SERVICE_ACCOUNT_KEY`, and the variables named in `HENGE_CODEX_ENV` can hold a reference instead of the secret. henge reads each reference once at startup (and again on reload) and keeps the value in memory, so `.env` holds nothing worth stealing.
 
 ```sh
 SLACK_BOT_TOKEN=op://henge/slack/bot-token      # 1Password
@@ -260,6 +260,25 @@ When a needed tool is not exposed, Codex tells the requester that it is "not exp
 
 MCP servers whose name, `url`, `command` or `args` contain `slack` are turned off in closed channels ([design.md](design.md#closed-channels)). If a server is missing from the startup log line `MCP servers turned off for private and Slack Connect channels: [...]`, include `slack` in its name.
 
+### Google Drive
+
+henge reaches Google Drive through Google's Drive MCP server as a service account, so it sees only the folders and files shared with that account, and only to read them.
+
+1. In a Google Cloud project, enable the Google Drive API and the Drive MCP API (`gcloud services enable drive.googleapis.com drivemcp.googleapis.com`).
+2. Create a service account and a JSON key for it. No roles are needed.
+3. Share the folders henge may read with the service account's email address, as Viewer.
+4. Set `HENGE_GOOGLE_SERVICE_ACCOUNT_KEY` in `.env` to the key file's path, or a reference to it in 1Password or the Keychain ([Keeping secrets out of `.env`](#keeping-secrets-out-of-env)). The file is hidden from Codex.
+5. Add the server to `$HENGE_HOME/.codex/config.toml`:
+
+```toml
+[mcp_servers.drive]
+url = "https://drivemcp.googleapis.com/mcp/v1self"
+bearer_token_env_var = "HENGE_GOOGLE_ACCESS_TOKEN"
+enabled_tools = ["search_files", "list_recent_files", "get_file_metadata", "read_file_content", "download_file_content"]
+```
+
+For each run, the bot signs a request with the key and passes a read-only access token to Codex in `HENGE_GOOGLE_ACCESS_TOKEN`; Codex sends it to the server and keeps it from the commands it runs. The token expires one hour after minting, so runs longer than that lose Drive midway. The key itself never reaches Codex. Use `/mcp/v1self` rather than `/mcp/v1`: the latter asks the user to confirm some calls in a form, which a Slack run cannot show. Every channel can use it unless its `mcp_servers` leaves `drive` out ([Per-channel settings](#per-channel-settings)).
+
 ### Environment variables
 
 The environment variables passed to Codex are an allowlist; other variables in `.env` or the shell are not passed (see [design.md](design.md#what-is-protected-from-codex) for the list). The names of variables not passed are logged in one line at startup. When an MCP server or model provider reads an environment variable, both of the following are needed:
@@ -274,7 +293,7 @@ env_vars = ["EXAMPLE_API_TOKEN"]   # also needs codex.pass_env=EXAMPLE_API_TOKEN
 env = { EXAMPLE_REGION = "asia-northeast1" }
 ```
 
-`SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `HENGE_GITHUB_TOKEN` and `HENGE_GITHUB_APP_PRIVATE_KEY` cannot be listed (startup error). Variables whose names contain `KEY`, `SECRET` or `TOKEN` reach Codex itself but are not passed to the commands Codex runs. So authenticating `git push` or `gh` with `GH_TOKEN` and the like does not work; use a credential helper or a GitHub App ([7. Watching PRs](#the-works-github-authentication-github-app)).
+`SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `HENGE_GITHUB_TOKEN`, `HENGE_GITHUB_APP_PRIVATE_KEY` and `HENGE_GOOGLE_SERVICE_ACCOUNT_KEY` cannot be listed (startup error). Variables whose names contain `KEY`, `SECRET` or `TOKEN` reach Codex itself but are not passed to the commands Codex runs. So authenticating `git push` or `gh` with `GH_TOKEN` and the like does not work; use a credential helper or a GitHub App ([7. Watching PRs](#the-works-github-authentication-github-app)).
 
 ## 9. Operations
 

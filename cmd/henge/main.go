@@ -18,6 +18,7 @@ import (
 	"github.com/n-seiji/henge/internal/codex"
 	"github.com/n-seiji/henge/internal/config"
 	"github.com/n-seiji/henge/internal/github"
+	"github.com/n-seiji/henge/internal/google"
 	"github.com/n-seiji/henge/internal/playbook"
 	"github.com/n-seiji/henge/internal/policy"
 	"github.com/n-seiji/henge/internal/slackbot"
@@ -127,6 +128,13 @@ func main() {
 			log.Fatalf("configure GitHub App: %v", err)
 		}
 		runner.GitHub = appTokens
+	}
+	if cfg.GoogleServiceAccount != nil {
+		account, err := googleServiceAccount(cfg.GoogleServiceAccount)
+		if err != nil {
+			log.Fatalf("configure Google service account: %v", err)
+		}
+		runner.Google = account
 	}
 	var githubAPI slackbot.GitHub
 	githubLogin := ""
@@ -356,6 +364,26 @@ func githubAppTokens(apiURL string, app *config.GitHubApp, turnDir string, codex
 			log.Printf("GitHub App %s: %v", app.ID, err)
 		}
 		log.Printf("work turns use GitHub App %s installation tokens for %s", app.ID, tokens.WebHost())
+	}
+	return tokens, nil
+}
+
+// Like the GitHub App, a failed mint is only logged; each turn tries again.
+func googleServiceAccount(account *config.GoogleServiceAccount) (*google.ServiceAccount, error) {
+	key, err := google.LoadKey(context.Background(), account.KeyLocation)
+	if err != nil {
+		return nil, err
+	}
+	tokens, err := google.NewServiceAccount(key)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := tokens.Mint(ctx); err != nil {
+		log.Printf("Google service account %s: %v", tokens.Email(), err)
+	} else {
+		log.Printf("work turns get read-only Google access tokens for %s in %s", tokens.Email(), google.TokenEnv)
 	}
 	return tokens, nil
 }

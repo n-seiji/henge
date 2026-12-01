@@ -704,6 +704,27 @@ printf '{"type":"turn.completed"}\n'
 	}
 }
 
+func TestRunAddsTurnGoogleToken(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "codex")
+	envFile := filepath.Join(dir, "env")
+	content := "#!/bin/sh\ncat >/dev/null\nenv > \"" + envFile + "\"\nprintf '{\"type\":\"turn.completed\"}\\n'\n"
+	if err := os.WriteFile(script, []byte(content), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runner := &Runner{Command: script, Google: &fakeTurnCredentials{env: []string{"HENGE_GOOGLE_ACCESS_TOKEN=ya29.turn"}}}
+	if _, err := runner.Run(context.Background(), "", "read-only", dir, nil, nil, Access{}, "prompt", nil, nil); err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	env, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(env), "HENGE_GOOGLE_ACCESS_TOKEN=ya29.turn\n") {
+		t.Fatalf("codex environment = %q, want the turn's Google token, read-only turns included", env)
+	}
+}
+
 func TestRunAccess(t *testing.T) {
 	tests := []struct {
 		name    string
