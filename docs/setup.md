@@ -202,7 +202,7 @@ If the file cannot be read, henge runs with the defaults and says so in its repl
 - It is reread for every request, so no restart is needed.
 - Only requests from the approval channel can change it.
 - If the file cannot be read (a YAML error, or an unknown item), requests outside the approval channel do not start ([design.md](design.md#per-channel-settings)).
-- Turning off the Slack MCP in private and Slack Connect channels cannot be lifted with `mcp_servers`.
+- The Slack MCP's channel guard cannot be lifted with `mcp_servers`.
 
 ## 6. Playbooks
 
@@ -258,7 +258,9 @@ When a needed tool is not exposed, Codex tells the requester that it is "not exp
 
 ### Slack MCP
 
-MCP servers whose name, `url`, `command` or `args` contain `slack` are turned off in closed channels ([design.md](design.md#closed-channels)). If a server is missing from the startup log line `MCP servers turned off for private and Slack Connect channels: [...]`, include `slack` in its name.
+MCP servers whose name, `url`, `command` or `args` contain `slack` run behind henge's channel guard ([design.md](design.md#closed-channels)); connect the Slack MCP with `command`, because one connected by `url` is turned off. If a server is missing from the startup log line `Slack MCP servers behind the channel guard: [...]`, include `slack` in its name.
+
+The guard learns the public channels from `conversations.list`, which needs `channels:read` (included in the manifest). A channel created since the last refresh is refused for a while.
 
 ### Environment variables
 

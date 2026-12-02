@@ -62,11 +62,14 @@ type Config struct {
 	ActionRulesFile    string
 	ChannelRulesFile   string
 	SettingsFile       string
-	WritableRoots      []string
-	ProtectedPaths     []string
-	CredentialPaths    []string
-	CodexEnv           []string
-	CodexHome          string
+	// Not under the protected state directory: the Slack guard reads it from
+	// inside Codex's MCP server process.
+	SlackOpenChannelsFile string
+	WritableRoots         []string
+	ProtectedPaths        []string
+	CredentialPaths       []string
+	CodexEnv              []string
+	CodexHome             string
 }
 
 // Values already in the process environment win over .env, and both win
@@ -238,6 +241,7 @@ func load() (*Config, error) {
 	channelRulesDir := filepath.Join(home, "data", "channel-rules")
 	channelRulesFile := filepath.Join(channelRulesDir, "channels.yaml")
 	settingsFile := filepath.Join(channelRulesDir, "settings.yaml")
+	slackDir := filepath.Join(home, "data", "slack")
 	codexHome, err := resolveCodexHome()
 	if err != nil {
 		return nil, err
@@ -280,7 +284,7 @@ func load() (*Config, error) {
 	// The bot-managed directories are reserved too: the bot grants playbooks
 	// only to the approval channel and each thread only its own workspace and
 	// checkouts, which an operator-supplied root would bypass.
-	botDirs := []string{workspaceDir, playbooksDir, checkoutsDir, closedDir, channelRulesDir}
+	botDirs := []string{workspaceDir, playbooksDir, checkoutsDir, closedDir, channelRulesDir, slackDir}
 	reserved := append(append([]string(nil), protectedPaths...), codexHome)
 	if err := validateIsolation(botDirs, reserved); err != nil {
 		return nil, err
@@ -320,6 +324,7 @@ func load() (*Config, error) {
 		ActionRulesFile:            actionRulesFile,
 		ChannelRulesFile:           channelRulesFile,
 		SettingsFile:               settingsFile,
+		SlackOpenChannelsFile:      filepath.Join(slackDir, "open-channels.json"),
 		WritableRoots:              writableRoots,
 		ProtectedPaths:             protectedPaths,
 		CredentialPaths:            credentialPaths,

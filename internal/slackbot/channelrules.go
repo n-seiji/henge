@@ -42,8 +42,8 @@ func (rule channelRule) repoAllowed(repo string) bool {
 	return slices.Contains(*rule.Repositories, repo) || slices.Contains(*rule.Repositories, filepath.Base(repo))
 }
 
-func (rule channelRule) access(slackLimited bool) codex.Access {
-	access := codex.Access{WithoutSlack: slackLimited, NoGitHub: !rule.githubAllowed(), Instructions: rule.instructions()}
+func (rule channelRule) access(slack codex.SlackScope) codex.Access {
+	access := codex.Access{Slack: slack, NoGitHub: !rule.githubAllowed(), Instructions: rule.instructions()}
 	if rule.MCPServers != nil {
 		access.MCPServers = append([]string{}, (*rule.MCPServers)...)
 	}

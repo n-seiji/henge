@@ -15,24 +15,48 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/n-seiji/henge/internal/slackguard"
 	"github.com/n-seiji/henge/internal/sqlguard"
 )
 
 type Access struct {
-	WithoutSlack bool
+	Slack        SlackScope
 	MCPServers   []string
 	NoGitHub     bool
 	Instructions string
 	// MCP servers whose SQL may write; every other stdio server runs behind
 	// the SQL guard.
-	SQLWriters []string
-	sqlGuard   string
+	SQLWriters   []string
+	guard        string
+	openChannels string
+}
+
+// The channel a turn answers in. Slack MCP servers run behind henge's
+// channel guard for it, or not at all.
+type SlackScope struct {
+	Channel string
+	Name    string
+	// Only the channel itself, not even public channels, for channels whose
+	// members may not see the rest of the workspace.
+	OwnOnly bool
+}
+
+func (access Access) slackGuardArgs() []string {
+	args := []string{slackguard.Arg, "--channel", access.Slack.Channel}
+	if access.Slack.Name != "" {
+		args = append(args, "--name", access.Slack.Name)
+	}
+	if !access.Slack.OwnOnly && access.openChannels != "" {
+		args = append(args, "--open-channels", access.openChannels)
+	}
+	return args
 }
 
 func (access Access) disabledServers(servers map[string]any) []string {
 	off := make(map[string]bool)
-	if access.WithoutSlack {
-		for _, name := range SlackServers(servers) {
+	guarded := access.guard != "" && access.Slack.Channel != ""
+	for _, name := range SlackServers(servers) {
+		if !isStdio(servers[name]) || !guarded {
 			off[name] = true
 		}
 	}
@@ -71,20 +95,27 @@ func loadConfigOverrides(path string, access Access) ([]string, error) {
 	return overrides, nil
 }
 
-func LocalSlackServers(path string) ([]string, error) {
+func LocalSlackServers(path string) (guarded, off []string, err error) {
 	var config map[string]any
 	if _, err := toml.DecodeFile(path, &config); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return nil, fmt.Errorf("parse local Codex config %q: %w", path, err)
+		return nil, nil, fmt.Errorf("parse local Codex config %q: %w", path, err)
 	}
 	servers, _ := config["mcp_servers"].(map[string]any)
-	return SlackServers(servers), nil
+	for _, name := range SlackServers(servers) {
+		if isStdio(servers[name]) {
+			guarded = append(guarded, name)
+		} else {
+			off = append(off, name)
+		}
+	}
+	return guarded, off, nil
 }
 
-// Matching is broad rather than exact: a missed server would let a closed
-// channel's turn search the whole workspace.
+// Matching is broad rather than exact: a missed server would let a turn read
+// every channel its token can.
 func SlackServers(servers map[string]any) []string {
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
@@ -105,6 +136,12 @@ func SlackServers(servers map[string]any) []string {
 		}
 	}
 	return names
+}
+
+func isStdio(server any) bool {
+	fields, _ := server.(map[string]any)
+	_, ok := fields["command"].(string)
+	return ok
 }
 
 func disableServers(overrides, names []string) []string {
@@ -133,23 +170,36 @@ func disableServers(overrides, names []string) []string {
 // guard passes through calls without SQL, and guessing by name would miss a
 // renamed server. Servers reached by url cannot be wrapped.
 func guardServers(overrides []string, servers map[string]any, access Access) []string {
-	if access.sqlGuard == "" {
+	if access.guard == "" {
 		return overrides
 	}
+	slack := SlackServers(servers)
 	replaced := make(map[string]bool)
 	var added []string
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
 		server, _ := servers[name].(map[string]any)
 		command, ok := server["command"].(string)
-		if !ok || slices.Contains(access.SQLWriters, name) {
+		if !ok {
 			continue
 		}
-		args := append([]string{sqlguard.Arg, "--", command}, stringList(server["args"])...)
+		args := stringList(server["args"])
+		wrapped := false
+		if !slices.Contains(access.SQLWriters, name) {
+			command, args = access.guard, append([]string{sqlguard.Arg, "--", command}, args...)
+			wrapped = true
+		}
+		if slices.Contains(slack, name) && access.Slack.Channel != "" {
+			command, args = access.guard, append(append(access.slackGuardArgs(), "--", command), args...)
+			wrapped = true
+		}
+		if !wrapped {
+			continue
+		}
 		commandKey := encodeDottedKey([]string{"mcp_servers", name, "command"})
 		argsKey := encodeDottedKey([]string{"mcp_servers", name, "args"})
 		replaced[commandKey], replaced[argsKey] = true, true
 		encodedArgs, _ := encodeTOMLValue(toAny(args))
-		added = append(added, commandKey+"="+strconv.Quote(access.sqlGuard), argsKey+"="+encodedArgs)
+		added = append(added, commandKey+"="+strconv.Quote(command), argsKey+"="+encodedArgs)
 	}
 	kept := overrides[:0:0]
 	for _, override := range overrides {

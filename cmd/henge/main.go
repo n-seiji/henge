@@ -21,6 +21,7 @@ import (
 	"github.com/n-seiji/henge/internal/playbook"
 	"github.com/n-seiji/henge/internal/policy"
 	"github.com/n-seiji/henge/internal/slackbot"
+	"github.com/n-seiji/henge/internal/slackguard"
 	"github.com/n-seiji/henge/internal/sqlguard"
 	"github.com/n-seiji/henge/internal/state"
 	"github.com/n-seiji/henge/internal/workspace"
@@ -33,10 +34,14 @@ const checkConfigArg = "-check-config"
 const drainLogInterval = time.Minute
 
 func main() {
-	// Before config.Load: Codex starts the guard as an MCP server, without
+	// Before config.Load: Codex starts the guards as MCP servers, without
 	// henge's environment.
 	if len(os.Args) > 1 && os.Args[1] == sqlguard.Arg {
 		sqlguard.Main(os.Args[2:])
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == slackguard.Arg {
+		slackguard.Main(os.Args[2:])
 		return
 	}
 	if len(os.Args) == 2 && os.Args[1] == checkConfigArg {
@@ -105,10 +110,10 @@ func main() {
 	}
 
 	codexConfig := filepath.Join(cfg.HengeHome, ".codex", "config.toml")
-	if servers, err := codex.LocalSlackServers(codexConfig); err != nil {
+	if guarded, off, err := codex.LocalSlackServers(codexConfig); err != nil {
 		log.Printf("find Slack MCP servers: %v", err)
 	} else {
-		log.Printf("MCP servers turned off for private and Slack Connect channels: %v", servers)
+		log.Printf("Slack MCP servers behind the channel guard: %v; connected by url and turned off: %v", guarded, off)
 	}
 	runner := &codex.Runner{
 		Command:               cfg.CodexCommand,
@@ -118,7 +123,8 @@ func main() {
 		PassEnv:               cfg.CodexEnv,
 		CodexHome:             cfg.CodexHome,
 		DeveloperInstructions: policy.Instructions(),
-		SQLGuard:              executable,
+		Guard:                 executable,
+		SlackOpenChannels:     cfg.SlackOpenChannelsFile,
 	}
 	log.Printf("environment variables withheld from Codex: %v", codex.WithheldEnvNames(os.Environ(), cfg.CodexEnv))
 	if cfg.GitHubApp != nil {
@@ -175,6 +181,7 @@ func main() {
 		ActionRulesFile:            cfg.ActionRulesFile,
 		ChannelRulesFile:           cfg.ChannelRulesFile,
 		SettingsFile:               cfg.SettingsFile,
+		SlackOpenChannelsFile:      cfg.SlackOpenChannelsFile,
 		CodexTimeout:               cfg.CodexTimeout,
 		ThreadSubscriptionReaction: cfg.ThreadSubscriptionReaction,
 		ThreadSubscriptionTTL:      cfg.ThreadSubscriptionTTL,

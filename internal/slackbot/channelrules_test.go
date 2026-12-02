@@ -53,7 +53,7 @@ channels:
 		t.Fatalf("sandboxes = %v, want one read-only turn", runner.sandboxes)
 	}
 	access := runner.access[0]
-	if !reflect.DeepEqual(access.MCPServers, []string{"manual"}) || !access.NoGitHub || access.WithoutSlack {
+	if !reflect.DeepEqual(access.MCPServers, []string{"manual"}) || !access.NoGitHub || access.Slack.OwnOnly {
 		t.Fatalf("access = %+v, want only the manual server and no GitHub", access)
 	}
 	if !strings.Contains(access.Instructions, "仕様の言葉で答えてください。") || !strings.Contains(access.Instructions, "cannot push to GitHub or open PRs") || strings.Contains(access.Instructions, "ほかのチャンネル") {

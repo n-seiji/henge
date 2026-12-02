@@ -73,8 +73,10 @@ type Runner struct {
 	// duplicate it.
 	DeveloperInstructions string
 	GitHub                TurnCredentials
-	// The henge executable; MCP servers run behind its SQL guard when set.
-	SQLGuard string
+	// The henge executable; MCP servers run behind its guards when set.
+	Guard string
+	// Public channels the Slack guard lets every non-closed channel read.
+	SlackOpenChannels string
 }
 
 type TurnCredentials interface {
@@ -97,7 +99,8 @@ func (r *Runner) Run(
 	onThreadStarted func(id string) error,
 	onActivity func(Activity),
 ) (*TurnResult, error) {
-	access.sqlGuard = r.SQLGuard
+	access.guard = r.Guard
+	access.openChannels = r.SlackOpenChannels
 	configOverrides, err := loadConfigOverrides(r.ConfigPath, access)
 	if err != nil {
 		return nil, err

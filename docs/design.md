@@ -84,11 +84,12 @@ Private channels (including group DMs) and Slack Connect channels are treated as
 2. Work in a closed channel can look up Slack only within that channel.
 
 - Their working areas go under `data/closed/{channel}`, which work in open channels is denied as a whole. Deny rules grow with the number of closed channels, not threads.
-- Work in a closed channel has the Slack MCP turned off, because there is no way to limit the MCP's search to one channel.
+- The Slack MCP's token can read private channels and DMs, so every Slack MCP call and result passes through henge's channel guard. It refuses a call or a result that names a channel the requesting channel may not read: open channels, DMs and the approval channel may read themselves and public channels that are not shared externally, and closed channels only themselves. It is an allowlist of channel IDs and `#names`, because henge's bot cannot see every private channel or DM the token can.
+- Slack MCP servers connected by `url` are turned off everywhere, because henge cannot put the guard in front of them.
 - A channel whose type cannot be checked is treated as closed, because wrongly treating it as open is the more dangerous mistake.
 - The approval channel is the operator's channel, so it is treated as open even if private.
 - Threads started before a channel was closed keep their open location, because their session and clones point at the original paths.
-- Remaining risks: Codex's default write locations such as `/tmp` are not split per thread. MCP servers other than Slack are usable unless per-channel settings narrow them.
+- Remaining risks: Codex's default write locations such as `/tmp` are not split per thread. MCP servers other than Slack are usable unless per-channel settings narrow them. A Slack MCP that returns a closed channel's content without its ID or `#name` gets past the guard.
 
 ### Per-channel settings
 

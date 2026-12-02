@@ -20,6 +20,7 @@ import (
 	"github.com/n-seiji/henge/internal/codex"
 	"github.com/n-seiji/henge/internal/memory"
 	"github.com/n-seiji/henge/internal/slackfmt"
+	"github.com/n-seiji/henge/internal/slackguard"
 	"github.com/n-seiji/henge/internal/state"
 	"github.com/n-seiji/henge/internal/workspace"
 	"github.com/slack-go/slack"
@@ -405,6 +406,7 @@ type fakeSlack struct {
 	channelInfos      map[string]ChannelInfo
 	channelInfoErr    error
 	channelInfoCalls  int
+	openChannels      []slackguard.Channel
 	calls             []slackCall
 	postErrs          []error
 	postTexts         []string
@@ -504,6 +506,12 @@ func (s *fakeSlack) ChannelInfo(_ context.Context, channel string) (ChannelInfo,
 	defer s.mu.Unlock()
 	s.channelInfoCalls++
 	return s.channelInfos[channel], s.channelInfoErr
+}
+
+func (s *fakeSlack) OpenChannels(context.Context) ([]slackguard.Channel, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.openChannels, nil
 }
 
 func (s *fakeSlack) GetMessage(_ context.Context, _, _, timestamp string) (ThreadMessage, error) {
@@ -2488,8 +2496,8 @@ func TestTurnsDoNotAddOtherThreadDenyPaths(t *testing.T) {
 			if len(runner.denied) != 1 || !reflect.DeepEqual(runner.denied[0], []string{"/home/closed"}) {
 				t.Fatalf("denied paths = %v, want only the closed channels' directory", runner.denied)
 			}
-			if !reflect.DeepEqual(runner.access, []codex.Access{{}}) {
-				t.Fatalf("access = %+v, want no limits in an open channel", runner.access)
+			if !reflect.DeepEqual(runner.access, []codex.Access{{Slack: codex.SlackScope{Channel: "C1"}}}) {
+				t.Fatalf("access = %+v, want only the open channel's Slack scope", runner.access)
 			}
 			if !reflect.DeepEqual(runner.threadIDs, []string{threadID}) {
 				t.Fatalf("thread IDs = %v, want %q", runner.threadIDs, threadID)
