@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	channelScopeTTL   = 30 * 24 * time.Hour
-	openChannelsTTL   = time.Hour
-	closedChannelNote = "[Note from henge: this channel is %s. Slack search and read tools only return content from this channel, so that other channels' content does not reach it. Limit Slack searches to this channel, for example with in:#channel-name. If you need information from elsewhere in Slack, ask the requester to paste it instead of guessing]"
+	channelScopeTTL = 30 * 24 * time.Hour
+	openChannelsTTL = time.Hour
+	ownChannelNote  = "[Note from henge: %sSlack search and read tools only return content from this channel. Limit Slack searches to this channel, for example with in:#channel-name. If you need information from elsewhere in Slack, ask the requester to paste it instead of guessing]"
 )
 
 type ChannelInfo struct {
@@ -77,15 +77,29 @@ func (b *Bot) channelScope(ctx context.Context, channel string) channelScope {
 	return scope
 }
 
+func (scope channelScope) ownOnly() bool {
+	switch scope.rule.SlackRead {
+	case slackReadOwn:
+		return true
+	case slackReadPublic:
+		return false
+	}
+	return scope.slackLimited
+}
+
 func (scope channelScope) note() string {
-	if !scope.slackLimited {
+	if !scope.ownOnly() {
 		return ""
 	}
-	return "\n\n" + fmt.Sprintf(closedChannelNote, scope.kind)
+	kind := ""
+	if scope.kind != "" {
+		kind = "this channel is " + scope.kind + ". "
+	}
+	return "\n\n" + fmt.Sprintf(ownChannelNote, kind)
 }
 
 func (scope channelScope) slack() codex.SlackScope {
-	return codex.SlackScope{Channel: scope.channel, Name: scope.name, OwnOnly: scope.slackLimited}
+	return codex.SlackScope{Channel: scope.channel, Name: scope.name, OwnOnly: scope.ownOnly()}
 }
 
 // A failed refresh keeps the previous list: a stale list only lacks channels

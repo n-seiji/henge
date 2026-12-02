@@ -186,6 +186,7 @@ Write them per channel ID in `$HENGE_HOME/data/channel-rules/channels.yaml` (see
 | `github` | `false` withholds GitHub credentials (no pushes or PRs) |
 | `repositories` | the repositories that can be read (directory names or paths). Other repositories and their clones cannot be read |
 | `mcp_servers` | the names of usable MCP servers. `[]` turns them all off |
+| `slack_read` | what Slack lookups may read besides the channel itself: `own` (nothing else) or `public` (public channels too). Default: `own` for private and Slack Connect channels, `public` otherwise. Other private channels and DMs stay unreadable either way |
 
 ### Global settings
 

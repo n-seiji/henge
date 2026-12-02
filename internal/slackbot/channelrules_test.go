@@ -100,8 +100,9 @@ func TestChannelRuleAppliesToResumedSessions(t *testing.T) {
 
 func TestBrokenChannelRulesStopTheWork(t *testing.T) {
 	for name, content := range map[string]string{
-		"invalid yaml":  "channels: [",
-		"unknown field": "channels:\n  C1:\n    readonly: true\n",
+		"invalid yaml":       "channels: [",
+		"unknown field":      "channels:\n  C1:\n    readonly: true\n",
+		"unknown slack_read": "channels:\n  C1:\n    slack_read: all\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			api := &fakeSlack{}
@@ -117,6 +118,38 @@ func TestBrokenChannelRulesStopTheWork(t *testing.T) {
 			}
 			if len(api.postTexts) != 1 || !strings.Contains(api.postTexts[0], "作業を開始できなかった") {
 				t.Fatalf("posts = %q, want the start failure message", api.postTexts)
+			}
+		})
+	}
+}
+
+func TestSlackReadOverridesWhatSlackLookupsReach(t *testing.T) {
+	tests := []struct {
+		name      string
+		info      ChannelInfo
+		slackRead string
+		ownOnly   bool
+	}{
+		{name: "private opened to public channels", info: ChannelInfo{Private: true}, slackRead: "public", ownOnly: false},
+		{name: "public channel limited to itself", slackRead: "own", ownOnly: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			api := &fakeSlack{channelInfos: map[string]ChannelInfo{"C1": test.info}}
+			runner := completedRunner()
+			bot := newTestBot(t, &fakeStore{claim: true}, api, runner)
+			bot.config.Workspaces = &fakeWorkspaces{}
+			if test.slackRead != "" {
+				bot.config.ChannelRulesFile = writeChannelRules(t, "channels:\n  C1:\n    slack_read: "+test.slackRead+"\n")
+			}
+
+			bot.HandleMention(context.Background(), mention())
+
+			if len(runner.access) != 1 || runner.access[0].Slack.OwnOnly != test.ownOnly {
+				t.Fatalf("access = %+v, want OwnOnly %v", runner.access, test.ownOnly)
+			}
+			if noted := strings.Contains(runner.prompts[0], "only return content from this channel"); noted != test.ownOnly {
+				t.Fatalf("prompt = %q, want the own-channel note only when limited", runner.prompts[0])
 			}
 		})
 	}

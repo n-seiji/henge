@@ -19,12 +19,18 @@ import (
 
 const maxChannelRulesBytes = 256 << 10
 
+const (
+	slackReadOwn    = "own"
+	slackReadPublic = "public"
+)
+
 type channelRule struct {
 	SystemPrompt string    `yaml:"system_prompt"`
 	ReadOnly     bool      `yaml:"read_only"`
 	GitHub       *bool     `yaml:"github"`
 	Repositories *[]string `yaml:"repositories"`
 	MCPServers   *[]string `yaml:"mcp_servers"`
+	SlackRead    string    `yaml:"slack_read"`
 }
 
 type channelRulesFile struct {
@@ -133,8 +139,17 @@ func (b *Bot) channelRulesNotice() string {
 
 func readChannelRules(path string) (channelRulesFile, error) {
 	var rules channelRulesFile
-	err := readYAMLFile(path, "channel rules", &rules)
-	return rules, err
+	if err := readYAMLFile(path, "channel rules", &rules); err != nil {
+		return rules, err
+	}
+	for channel, rule := range rules.Channels {
+		switch rule.SlackRead {
+		case "", slackReadOwn, slackReadPublic:
+		default:
+			return rules, fmt.Errorf("channel rules %q: %s: slack_read is %q, want %s or %s", path, channel, rule.SlackRead, slackReadOwn, slackReadPublic)
+		}
+	}
+	return rules, nil
 }
 
 // A missing file leaves out unchanged.
