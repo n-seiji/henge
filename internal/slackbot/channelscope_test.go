@@ -3,12 +3,15 @@ package slackbot
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/n-seiji/henge/internal/codex"
+	"github.com/n-seiji/henge/internal/slackguard"
 	"github.com/n-seiji/henge/internal/state"
 	"github.com/n-seiji/henge/internal/workspace"
 )
@@ -46,22 +49,22 @@ func TestClosedChannelTurnsAreKeptApart(t *testing.T) {
 			if !reflect.DeepEqual(runner.denied, [][]string{{"/home/workspace", "/home/checkouts", "/shared/plain"}}) {
 				t.Fatalf("denied = %v, want the open threads' files hidden", runner.denied)
 			}
-			if !reflect.DeepEqual(runner.access, []codex.Access{{WithoutSlack: true}}) {
-				t.Fatalf("access = %+v, want Slack MCP servers off", runner.access)
+			if !reflect.DeepEqual(runner.access, []codex.Access{{Slack: codex.SlackScope{Channel: "C1", OwnOnly: true}}}) {
+				t.Fatalf("access = %+v, want Slack limited to the channel itself", runner.access)
 			}
-			if len(runner.prompts) != 1 || !strings.Contains(runner.prompts[0], test.kind) || !strings.Contains(runner.prompts[0], "Slack search and read tools are unavailable") {
+			if len(runner.prompts) != 1 || !strings.Contains(runner.prompts[0], test.kind) || !strings.Contains(runner.prompts[0], "only return content from this channel") {
 				t.Fatalf("prompt = %q, want the closed channel note naming %q", runner.prompts, test.kind)
 			}
 		})
 	}
 }
 
-func TestDirectMessagesKeepFilesApartButKeepSlackSearch(t *testing.T) {
+func TestDirectMessagesKeepFilesApartButReadPublicChannels(t *testing.T) {
 	api := &fakeSlack{}
 	bot := newTestBot(t, &fakeStore{claim: true}, api, completedRunner())
 	scope := bot.channelScope(context.Background(), "D1")
-	if scope.area != workspace.Closed("D1") || scope.slackLimited {
-		t.Fatalf("DM scope = %+v, want its own area with Slack search", scope)
+	if scope.area != workspace.Closed("D1") || scope.slack() != (codex.SlackScope{Channel: "D1"}) {
+		t.Fatalf("DM scope = %+v, want its own area reading public channels", scope)
 	}
 	if api.channelInfoCalls != 0 {
 		t.Fatalf("ChannelInfo calls = %d, want none for a DM", api.channelInfoCalls)
@@ -72,8 +75,28 @@ func TestApprovalChannelStaysOpen(t *testing.T) {
 	api := &fakeSlack{channelInfos: map[string]ChannelInfo{"CAPPROVAL": {Private: true}}}
 	bot := newTestBot(t, &fakeStore{claim: true}, api, completedRunner())
 	bot.config.ApprovalChannelID = "CAPPROVAL"
-	if scope := bot.channelScope(context.Background(), "CAPPROVAL"); !reflect.DeepEqual(scope, channelScope{}) {
+	if scope := bot.channelScope(context.Background(), "CAPPROVAL"); !reflect.DeepEqual(scope, channelScope{channel: "CAPPROVAL"}) {
 		t.Fatalf("approval channel scope = %+v, want open", scope)
+	}
+}
+
+func TestOpenChannelTurnsReadPublicChannelsThroughTheGuard(t *testing.T) {
+	api := &fakeSlack{
+		channelInfos: map[string]ChannelInfo{"C1": {Name: "general"}},
+		openChannels: []slackguard.Channel{{ID: "C1", Name: "general"}, {ID: "C2", Name: "random"}},
+	}
+	runner := completedRunner()
+	bot := newTestBot(t, &fakeStore{claim: true}, api, runner)
+	bot.config.SlackOpenChannelsFile = filepath.Join(t.TempDir(), "open-channels.json")
+
+	bot.HandleMention(context.Background(), mention())
+
+	if !reflect.DeepEqual(runner.access, []codex.Access{{Slack: codex.SlackScope{Channel: "C1", Name: "general"}}}) {
+		t.Fatalf("access = %+v, want the channel's own scope with public channels", runner.access)
+	}
+	saved, err := os.ReadFile(bot.config.SlackOpenChannelsFile)
+	if err != nil || !strings.Contains(string(saved), `"id":"C2"`) {
+		t.Fatalf("open channel list = %s, %v, want the public channels", saved, err)
 	}
 }
 

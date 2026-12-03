@@ -8,3 +8,4 @@ channels:
     mcp_servers: []
   C0000000002:
     system_prompt: Answer in English.
+    slack_read: public

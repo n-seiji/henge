@@ -910,12 +910,11 @@ func TestShellEnvPolicyOverrides(t *testing.T) {
 	}
 }
 
-func TestLoadConfigOverridesWithoutSlack(t *testing.T) {
+func TestLoadConfigOverridesGuardsSlackServers(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	content := `[mcp_servers.analytics]
 command = "npx"
 args = ["-y", "@example/db-server"]
-enabled_tools = ["list_dataset_ids"]
 
 [mcp_servers.slack]
 url = "https://mcp.slack.com/mcp"
@@ -929,17 +928,15 @@ args = ["-y", "@modelcontextprotocol/server-slack"]
 		t.Fatal(err)
 	}
 
-	got, err := loadConfigOverrides(path, Access{WithoutSlack: true})
+	got, err := loadConfigOverrides(path, Access{Slack: SlackScope{Channel: "C1", Name: "general"}, guard: "/opt/henge", openChannels: "/h/open.json"})
 	if err != nil {
 		t.Fatalf("loadConfigOverrides() error = %v", err)
 	}
 	want := []string{
-		`mcp_servers.analytics.args=["-y","@example/db-server"]`,
-		`mcp_servers.analytics.command="npx"`,
-		`mcp_servers.analytics.enabled_tools=["list_dataset_ids"]`,
-		`mcp_servers.chat.args=["-y","@modelcontextprotocol/server-slack"]`,
-		`mcp_servers.chat.command="npx"`,
-		`mcp_servers.chat.enabled=false`,
+		`mcp_servers.analytics.args=["mcp-sql-guard","--","npx","-y","@example/db-server"]`,
+		`mcp_servers.analytics.command="/opt/henge"`,
+		`mcp_servers.chat.args=["mcp-slack-guard","--channel","C1","--name","general","--open-channels","/h/open.json","--","/opt/henge","mcp-sql-guard","--","npx","-y","@modelcontextprotocol/server-slack"]`,
+		`mcp_servers.chat.command="/opt/henge"`,
 		`mcp_servers.slack.enabled=false`,
 		`mcp_servers.slack.url="https://mcp.slack.com/mcp"`,
 	}
@@ -947,16 +944,23 @@ args = ["-y", "@modelcontextprotocol/server-slack"]
 		t.Fatalf("loadConfigOverrides() = %#v, want %#v", got, want)
 	}
 
-	open, err := loadConfigOverrides(path, Access{})
+	closed, err := loadConfigOverrides(path, Access{Slack: SlackScope{Channel: "C1", OwnOnly: true}, guard: "/opt/henge", openChannels: "/h/open.json"})
 	if err != nil {
 		t.Fatalf("loadConfigOverrides() error = %v", err)
 	}
-	if !slices.Contains(open, `mcp_servers.slack.enabled=true`) || slices.Contains(open, `mcp_servers.chat.enabled=false`) {
-		t.Fatalf("loadConfigOverrides() without the limit = %#v, want Slack servers left as configured", open)
+	if !slices.Contains(closed, `mcp_servers.chat.args=["mcp-slack-guard","--channel","C1","--","/opt/henge","mcp-sql-guard","--","npx","-y","@modelcontextprotocol/server-slack"]`) {
+		t.Fatalf("loadConfigOverrides() for a closed channel = %#v, want the guard without public channels", closed)
 	}
-	names, err := LocalSlackServers(path)
-	if err != nil || !reflect.DeepEqual(names, []string{"chat", "slack"}) {
-		t.Fatalf("LocalSlackServers() = %v, %v, want [chat slack]", names, err)
+	unguarded, err := loadConfigOverrides(path, Access{})
+	if err != nil {
+		t.Fatalf("loadConfigOverrides() error = %v", err)
+	}
+	if !slices.Contains(unguarded, `mcp_servers.chat.enabled=false`) || !slices.Contains(unguarded, `mcp_servers.slack.enabled=false`) {
+		t.Fatalf("loadConfigOverrides() without a guard = %#v, want every Slack server off", unguarded)
+	}
+	guarded, off, err := LocalSlackServers(path)
+	if err != nil || !reflect.DeepEqual(guarded, []string{"chat"}) || !reflect.DeepEqual(off, []string{"slack"}) {
+		t.Fatalf("LocalSlackServers() = %v, %v, %v, want [chat] guarded and [slack] off", guarded, off, err)
 	}
 }
 
@@ -996,7 +1000,7 @@ func TestLoadConfigOverridesGuardsStdioServers(t *testing.T) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := loadConfigOverrides(path, Access{SQLWriters: []string{"ledger"}, sqlGuard: "/opt/henge"})
+	got, err := loadConfigOverrides(path, Access{SQLWriters: []string{"ledger"}, guard: "/opt/henge"})
 	if err != nil {
 		t.Fatal(err)
 	}

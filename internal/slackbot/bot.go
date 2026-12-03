@@ -18,6 +18,7 @@ import (
 	"github.com/n-seiji/henge/internal/playbook"
 	"github.com/n-seiji/henge/internal/prompt"
 	"github.com/n-seiji/henge/internal/slackfmt"
+	"github.com/n-seiji/henge/internal/slackguard"
 	"github.com/n-seiji/henge/internal/state"
 	"github.com/n-seiji/henge/internal/workspace"
 	"github.com/slack-go/slack"
@@ -42,6 +43,7 @@ type SlackAPI interface {
 	GetThreadMessages(ctx context.Context, channel, threadTS, latest string) ([]ThreadMessage, error)
 	GetMessage(ctx context.Context, channel, threadTS, timestamp string) (ThreadMessage, error)
 	ChannelInfo(ctx context.Context, channel string) (ChannelInfo, error)
+	OpenChannels(ctx context.Context) ([]slackguard.Channel, error)
 	DownloadFile(ctx context.Context, url string, w io.Writer) error
 	SetStatus(ctx context.Context, channel, threadTS, status string) error
 	HasReaction(ctx context.Context, channel, timestamp, reaction string) (bool, error)
@@ -134,6 +136,7 @@ type Config struct {
 	PlaybooksDir               string
 	ChannelRulesFile           string
 	SettingsFile               string
+	SlackOpenChannelsFile      string
 	ActionRulesFile            string
 	CodexTimeout               time.Duration
 	ThreadSubscriptionReaction string
@@ -179,6 +182,8 @@ type Bot struct {
 	drain            *drainer
 	scopeMu          sync.Mutex
 	scopes           map[string]cachedScope
+	openChannelsMu   sync.Mutex
+	openChannelsNext time.Time
 	now              func() time.Time
 	sleep            func(context.Context, time.Duration) error
 }
@@ -774,7 +779,8 @@ func (b *Bot) runWorkTurn(ctx context.Context, threadID string, lease *workspace
 	if scope.rule.ReadOnly {
 		sandbox = "read-only"
 	}
-	access := scope.rule.access(scope.slackLimited)
+	b.refreshOpenChannels(ctx)
+	access := scope.rule.access(scope.slack())
 	access.SQLWriters = b.settings().SQLWriteServers
 	result, err := b.runTurn(ctx, threadID, sandbox, lease.Dir, roots, denied, access, text, onThreadStarted, onActivity)
 	if err != nil {
@@ -1192,9 +1198,35 @@ func (w *webAPI) ChannelInfo(ctx context.Context, channel string) (ChannelInfo, 
 		return ChannelInfo{}, fmt.Errorf("get Slack channel info: %w", err)
 	}
 	return ChannelInfo{
+		Name:     info.Name,
 		Private:  info.IsPrivate || info.IsMpIM || info.IsGroup,
 		External: info.IsExtShared || info.IsPendingExtShared,
 	}, nil
+}
+
+// Archived channels are kept: their history stays readable.
+func (w *webAPI) OpenChannels(ctx context.Context) ([]slackguard.Channel, error) {
+	var open []slackguard.Channel
+	cursor := ""
+	for {
+		channels, next, err := w.client.GetConversationsContext(ctx, &slack.GetConversationsParameters{
+			Types:  []string{"public_channel"},
+			Limit:  1000,
+			Cursor: cursor,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("list Slack channels: %w", err)
+		}
+		for _, channel := range channels {
+			if !channel.IsExtShared && !channel.IsPendingExtShared {
+				open = append(open, slackguard.Channel{ID: channel.ID, Name: channel.Name})
+			}
+		}
+		if next == "" || next == cursor {
+			return open, nil
+		}
+		cursor = next
+	}
 }
 
 func (w *webAPI) DownloadFile(ctx context.Context, url string, out io.Writer) error {
