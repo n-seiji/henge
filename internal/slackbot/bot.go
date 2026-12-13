@@ -58,7 +58,7 @@ type SlackAPI interface {
 	PublishHome(ctx context.Context, userID string, sections []string) error
 	Permalink(ctx context.Context, channel, timestamp string) (string, error)
 	OpenRequestModal(ctx context.Context, text *messages, triggerID, metadata, quoted string) error
-	PostEphemeral(ctx context.Context, channel, user, text string) error
+	PostEphemeral(ctx context.Context, channel, threadTS, user, text string) error
 }
 
 type ThreadMessage struct {
@@ -493,14 +493,23 @@ func (b *Bot) processTrigger(ctx context.Context, trigger processingTrigger) {
 	if output.playbookFold != nil {
 		resultText += "\n" + output.playbookFold.notice(b.text())
 	}
-	if notice := b.scheduleFollowUp(trigger, output); notice != "" {
-		resultText += "\n\n" + notice
+	var privateNotices []string
+	followUpNotice, followUpSet := b.scheduleFollowUp(trigger, output)
+	if followUpSet != "" {
+		privateNotices = append(privateNotices, followUpSet)
+	}
+	if followUpNotice != "" {
+		resultText += "\n\n" + followUpNotice
 	}
 	if notice := b.applySchedule(trigger, output); notice != "" {
 		resultText += "\n\n" + notice
 	}
-	if notice := b.applyReminder(trigger, output); notice != "" {
-		resultText += "\n\n" + notice
+	reminderNotice, reminderSet := b.applyReminder(trigger, output)
+	if reminderSet != "" {
+		privateNotices = append(privateNotices, reminderSet)
+	}
+	if reminderNotice != "" {
+		resultText += "\n\n" + reminderNotice
 	}
 	if notice := b.watchPulls(ctx, trigger, output.pullURLs); notice != "" {
 		resultText += "\n\n" + notice
@@ -521,8 +530,9 @@ func (b *Bot) processTrigger(ctx context.Context, trigger processingTrigger) {
 		return
 	}
 	b.recordPlaybookFold(ctx, output.playbookFold, channel, threadTS)
+	b.notifyPlanned(ctx, trigger, followUpSet != "", reminderSet != "", privateNotices)
 	if output.userSettingsNotice != "" {
-		if err := b.api.PostEphemeral(ctx, channel, trigger.authorID, output.userSettingsNotice); err != nil {
+		if err := b.api.PostEphemeral(ctx, channel, "", trigger.authorID, output.userSettingsNotice); err != nil {
 			log.Printf("slackbot: post user settings notice %q: %v", eventKey, err)
 		}
 	}
@@ -950,6 +960,28 @@ const (
 	waitingReaction  = "raising_hand"
 	failedReaction   = "x"
 )
+
+const (
+	followUpReaction = "alarm_clock"
+	reminderReaction = "bell"
+)
+
+// Only the requester cares when the plan runs, so the time goes to them alone
+// and the thread sees just a reaction on the request.
+func (b *Bot) notifyPlanned(ctx context.Context, trigger processingTrigger, followUp, reminder bool, notices []string) {
+	if followUp {
+		b.addReaction(ctx, trigger.channel, trigger.timestamp, followUpReaction)
+	}
+	if reminder {
+		b.addReaction(ctx, trigger.channel, trigger.timestamp, reminderReaction)
+	}
+	if len(notices) == 0 {
+		return
+	}
+	if err := b.api.PostEphemeral(ctx, trigger.channel, trigger.threadTS, trigger.authorID, strings.Join(notices, "\n")); err != nil {
+		log.Printf("slackbot: post planned notice in %s:%s: %v", trigger.channel, trigger.threadTS, err)
+	}
+}
 
 func (b *Bot) finalReaction(ctx context.Context, channel, timestamp, name string) {
 	// Add the terminal reaction first so a transient API failure cannot leave

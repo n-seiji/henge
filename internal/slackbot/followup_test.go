@@ -52,8 +52,15 @@ func TestTurnSchedulesFollowUp(t *testing.T) {
 		t.Fatalf("follow-up = %#v, want %#v", followUp, want)
 	}
 	post := api.postTexts[len(api.postTexts)-1]
-	if strings.Contains(post, "## Follow-up") || !strings.Contains(post, "ごろにフォローアップします: CIの結果を確認して報告する") {
-		t.Fatalf("result post = %q, want the section replaced by a notice", post)
+	if strings.Contains(post, "## Follow-up") || strings.Contains(post, "フォローアップ") {
+		t.Fatalf("result post = %q, want the section removed and no notice in the thread", post)
+	}
+	notice, ok := api.call("ephemeral:C1:100.1:U1")
+	if !ok || !strings.Contains(notice.text, "にフォローアップします") || strings.Contains(notice.text, "CIの結果を確認して報告する") {
+		t.Fatalf("calls = %#v, want the time but not the task shown only to the requester", api.calls)
+	}
+	if _, ok := api.call("add:alarm_clock"); !ok {
+		t.Fatalf("calls = %#v, want an alarm_clock reaction on the request", api.calls)
 	}
 }
 
@@ -91,8 +98,8 @@ func TestFireFollowUpResumesSessionAndReports(t *testing.T) {
 		Channel: "C1", ThreadTS: "100.1", AuthorID: "U1", Task: "CIを確認する", DueAt: followUpNow, Chain: 2,
 	})
 
-	if len(api.postTexts) != 2 || !strings.HasPrefix(api.postTexts[0], "⏰ 予定していたフォローアップを始めます: CIを確認する") {
-		t.Fatalf("posts = %q, want an announcement and the result", api.postTexts)
+	if len(api.postTexts) != 2 || api.postTexts[0] != "⏰ フォローアップを始めます" {
+		t.Fatalf("posts = %q, want an announcement without the task and the result", api.postTexts)
 	}
 	if runner.threadIDs[0] != "codex-thread" || !strings.Contains(runner.prompts[0], "Scheduled work: CIを確認する") {
 		t.Fatalf("turn = thread %q prompt %q, want the session resumed with the task", runner.threadIDs[0], runner.prompts[0])

@@ -29,8 +29,15 @@ func TestTurnSetsReminder(t *testing.T) {
 		t.Fatalf("reminders = %#v, want %#v", store.reminders, want)
 	}
 	post := api.postTexts[len(api.postTexts)-1]
-	if strings.Contains(post, "## Reminder") || !strings.Contains(post, "にこのスレッドでリマインドします: 見積もりを送る") {
-		t.Fatalf("result post = %q, want the section replaced by a notice", post)
+	if strings.Contains(post, "## Reminder") || strings.Contains(post, "リマインド") {
+		t.Fatalf("result post = %q, want the section removed and no notice in the thread", post)
+	}
+	notice, ok := api.call("ephemeral:C1:100.1:U1")
+	if !ok || !strings.Contains(notice.text, "にリマインドします") || strings.Contains(notice.text, "見積もりを送る") {
+		t.Fatalf("calls = %#v, want the time but not the text shown only to the requester", api.calls)
+	}
+	if _, ok := api.call("add:bell"); !ok {
+		t.Fatalf("calls = %#v, want a bell reaction on the request", api.calls)
 	}
 }
 
