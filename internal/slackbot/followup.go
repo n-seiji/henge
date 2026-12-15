@@ -28,15 +28,15 @@ func (b *Bot) pendingFollowUp(threadKey string) string {
 
 // A turn that sets no follow-up cancels the pending one, so a follow-up never
 // outlives the plan that made it.
-func (b *Bot) scheduleFollowUp(trigger processingTrigger, output workOutput) string {
+func (b *Bot) scheduleFollowUp(trigger processingTrigger, output workOutput) (notice, set string) {
 	threadKey := threadRef(trigger.channel, trigger.threadTS)
 	next, notice := b.nextFollowUp(trigger, output)
 	if next != nil {
 		if err := b.store.SetFollowUp(threadKey, *next); err != nil {
 			log.Printf("slackbot: save follow-up %q: %v", threadKey, err)
-			return b.text().followUpInvalidNotice
+			return b.text().followUpInvalidNotice, ""
 		}
-		return fmt.Sprintf(b.text().followUpScheduledNotice, formatFollowUpTime(next.DueAt), next.Task)
+		return "", fmt.Sprintf(b.text().followUpScheduledNotice, formatFollowUpTime(next.DueAt))
 	}
 	// A due follow-up was taken from the store before it ran, so only a
 	// person's request can still have one pending. A pull request event
@@ -50,7 +50,7 @@ func (b *Bot) scheduleFollowUp(trigger processingTrigger, output workOutput) str
 			notice = strings.TrimSpace(fmt.Sprintf(b.text().followUpCancelledNotice, formatFollowUpTime(previous.DueAt)) + "\n" + notice)
 		}
 	}
-	return notice
+	return notice, ""
 }
 
 func (b *Bot) nextFollowUp(trigger processingTrigger, output workOutput) (*state.FollowUp, string) {
@@ -114,7 +114,7 @@ func (b *Bot) fireFollowUp(ctx context.Context, followUp state.FollowUp) {
 	var timestamp string
 	if err := b.retrySlack(ctx, func() error {
 		var err error
-		timestamp, err = b.api.PostMessage(ctx, followUp.Channel, followUp.ThreadTS, fmt.Sprintf(b.text().followUpStartMessage, followUp.Task))
+		timestamp, err = b.api.PostMessage(ctx, followUp.Channel, followUp.ThreadTS, b.text().followUpStartMessage)
 		return err
 	}); err != nil {
 		log.Printf("slackbot: announce follow-up %q: %v", threadKey, err)

@@ -562,11 +562,26 @@ func (s *fakeSlack) OpenRequestModal(_ context.Context, _ *messages, triggerID, 
 	return nil
 }
 
-func (s *fakeSlack) PostEphemeral(_ context.Context, channel, user, text string) error {
+func (s *fakeSlack) PostEphemeral(_ context.Context, channel, threadTS, user, text string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.calls = append(s.calls, slackCall{kind: "ephemeral:" + channel + ":" + user, text: text})
+	kind := "ephemeral:" + channel + ":" + user
+	if threadTS != "" {
+		kind = "ephemeral:" + channel + ":" + threadTS + ":" + user
+	}
+	s.calls = append(s.calls, slackCall{kind: kind, text: text})
 	return nil
+}
+
+func (s *fakeSlack) call(kind string) (slackCall, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, call := range s.calls {
+		if call.kind == kind {
+			return call, true
+		}
+	}
+	return slackCall{}, false
 }
 
 func (s *fakeSlack) Permalink(_ context.Context, channel, timestamp string) (string, error) {

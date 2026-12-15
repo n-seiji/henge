@@ -53,7 +53,7 @@ func (b *Bot) HandleRequestShortcut(ctx context.Context, callback *slack.Interac
 		return
 	}
 	if !b.userAllowed(callback.User.ID) || !b.channelAllowed(target.Channel) {
-		if err := b.api.PostEphemeral(ctx, target.Channel, callback.User.ID, b.text().shortcutForbidden); err != nil {
+		if err := b.api.PostEphemeral(ctx, target.Channel, "", callback.User.ID, b.text().shortcutForbidden); err != nil {
 			log.Printf("slackbot: post shortcut refusal: %v", err)
 		}
 		return
@@ -131,7 +131,7 @@ func (w *webAPI) OpenRequestModal(ctx context.Context, text *messages, triggerID
 	return err
 }
 
-func (w *webAPI) PostEphemeral(ctx context.Context, channel, user, text string) error {
-	_, err := w.client.PostEphemeralContext(ctx, channel, user, slack.MsgOptionText(text, false))
+func (w *webAPI) PostEphemeral(ctx context.Context, channel, threadTS, user, text string) error {
+	_, err := w.client.PostEphemeralContext(ctx, channel, user, slack.MsgOptionText(text, false), slack.MsgOptionTS(threadTS))
 	return err
 }

@@ -18,30 +18,30 @@ const (
 )
 
 // Only a person's request may change reminders, like schedules.
-func (b *Bot) applyReminder(trigger processingTrigger, output workOutput) string {
+func (b *Bot) applyReminder(trigger processingTrigger, output workOutput) (notice, set string) {
 	if !output.reminderInvalid && output.reminder == nil {
-		return ""
+		return "", ""
 	}
 	if trigger.source != mentionTrigger && trigger.source != messageTrigger {
 		log.Printf("slackbot: ignore reminder from an unattended turn in %s:%s", trigger.channel, trigger.threadTS)
-		return b.text().reminderSourceNotice
+		return b.text().reminderSourceNotice, ""
 	}
 	if output.reminderInvalid {
-		return b.text().reminderInvalidNotice
+		return b.text().reminderInvalidNotice, ""
 	}
 	request := output.reminder
 	if request.Stop {
 		removed := b.stopReminders(trigger.channel, trigger.threadTS)
 		if removed == 0 {
-			return ""
+			return "", ""
 		}
-		return fmt.Sprintf(b.text().reminderStopNotice, removed)
+		return fmt.Sprintf(b.text().reminderStopNotice, removed), ""
 	}
 	now := b.now()
 	dueAt, err := codex.ReminderDueAt(request.When, now)
 	if err != nil {
 		log.Printf("slackbot: reject reminder time %q in %s:%s: %v", request.When, trigger.channel, trigger.threadTS, err)
-		return fmt.Sprintf(b.text().reminderTimeNotice, shortDetail(request.When), codex.ReminderRange())
+		return fmt.Sprintf(b.text().reminderTimeNotice, shortDetail(request.When), codex.ReminderRange()), ""
 	}
 	pending := 0
 	for _, reminder := range b.store.Reminders() {
@@ -50,7 +50,7 @@ func (b *Bot) applyReminder(trigger processingTrigger, output workOutput) string
 		}
 	}
 	if pending >= maxRemindersPerUser {
-		return fmt.Sprintf(b.text().reminderLimitNotice, maxRemindersPerUser)
+		return fmt.Sprintf(b.text().reminderLimitNotice, maxRemindersPerUser), ""
 	}
 	reminder := state.Reminder{
 		// One reminder per request, so the request's message keys it.
@@ -64,9 +64,9 @@ func (b *Bot) applyReminder(trigger processingTrigger, output workOutput) string
 	}
 	if err := b.store.AddReminder(reminder); err != nil {
 		log.Printf("slackbot: save reminder %q: %v", reminder.ID, err)
-		return b.text().reminderInvalidNotice
+		return b.text().reminderInvalidNotice, ""
 	}
-	return fmt.Sprintf(b.text().reminderSetNotice, formatFollowUpTime(reminder.DueAt), reminder.Text)
+	return "", fmt.Sprintf(b.text().reminderSetNotice, formatFollowUpTime(reminder.DueAt))
 }
 
 // Posting starts no work, so it does not wait for a turn slot.

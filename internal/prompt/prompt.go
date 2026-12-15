@@ -101,7 +101,7 @@ If work should be checked or continued later (waiting for CI or a deploy, checki
 - Task: the work to do then, in one sentence
 - Each thread can have one follow-up. If a later reply does not set one, the scheduled follow-up is cancelled.
 - Follow-ups can chain at most %d times without a human message.
-- When waiting for the requester's answer, use "## Questions", not a follow-up. The bot states the scheduled time after the body.
+- When waiting for the requester's answer, use "## Questions", not a follow-up. The bot shows the scheduled time only to the requester.
 
 If the requester explicitly asks for work to repeat on a schedule (a morning check, a weekly summary, and so on), put a "## Schedule" heading once in the final reply, with these two lines under it. On each scheduled day and time, the bot starts the work in a new thread in this channel as a request from the requester.
 - When: one of "daily 09:00", "weekdays 09:00", "weekends 10:00" or "Mon,Wed,Fri 09:30" (times are in the bot's time zone)
