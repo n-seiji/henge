@@ -542,9 +542,6 @@ func (b *Bot) processTrigger(ctx context.Context, trigger processingTrigger) {
 		b.fail(ctx, eventKey, state.Working, state.Interrupted, channel, threadTS, timestamp, b.text().workFailureMessage)
 		return
 	}
-	if trigger.source == channelWatchTrigger {
-		b.recordWatch(channel, threadTS, output.text)
-	}
 	b.recordPlaybookFold(ctx, output.playbookFold, channel, threadTS)
 	b.notifyPlanned(ctx, trigger, followUpSet != "", reminderSet != "", privateNotices)
 	if output.userSettingsNotice != "" {

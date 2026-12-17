@@ -65,6 +65,11 @@ func TestChannelWatch(t *testing.T) {
 	if runner.calls != 0 || len(api.posts) != 0 {
 		t.Fatal("ran without messages")
 	}
+	api.history = []slack.Message{{Msg: slack.Msg{User: "UBOT", Timestamp: "122.1"}}}
+	poll()
+	if runner.calls != 0 || len(api.posts) != 0 {
+		t.Fatal("own post triggered the watch")
+	}
 	api.history = []slack.Message{{Msg: slack.Msg{User: "UBOT", Text: "ignore", Timestamp: "123.2"}}, {Msg: slack.Msg{BotID: "BOTHER", Text: "alert", Timestamp: "123.1"}}}
 	poll()
 	if len(api.posts) != 2 || api.posts[0].channel != "C2" || api.posts[0].text != "🔁 監視: 新着1件" || api.posts[1].threadTS != "100.1" {
@@ -79,8 +84,8 @@ func TestChannelWatch(t *testing.T) {
 	api.topTimestamp = "200.1"
 	api.history = []slack.Message{{Msg: slack.Msg{Text: "another", Timestamp: "124.1"}}}
 	poll()
-	if api.oldest != "123.2" || runner.calls != 2 || !strings.Contains(runner.prompts[1], "known incident") {
-		t.Fatal("missing previous analysis")
+	if api.oldest != "123.2" || runner.calls != 2 || strings.Contains(runner.prompts[1], "known incident") {
+		t.Fatal("expected an independent run after restart")
 	}
 	b.HandleMessage(ctx, &slackevents.MessageEvent{Channel: "C2", ChannelType: "channel", User: "U1", ThreadTimeStamp: "100.1", TimeStamp: "300.1", Text: "停止"})
 	reopen()
@@ -120,7 +125,7 @@ func TestWatchHistoryPaginatesAndBoundsInput(t *testing.T) {
 	if err != nil || len(batch.messages) != 50 || batch.count != 51 || batch.latest != "200.1" || batch.oldest != "149.1" {
 		t.Fatalf("count=%d latest=%q oldest=%q err=%v", batch.count, batch.latest, batch.oldest, err)
 	}
-	title, prompt := b.watchReport(s, batch, []string{"C1"}, "")
+	title, prompt := b.watchReport(s, batch, []string{"C1"})
 	if !strings.Contains(title, "新着51件") || !strings.Contains(title, "ほか1件") || !strings.Contains(title, "/p1491") || strings.Contains(prompt, "omitted") {
 		t.Fatal(title)
 	}
@@ -180,8 +185,8 @@ func TestWatchTaskControlsTheWork(t *testing.T) {
 	b := &Bot{teamURL: "https://slack.test/"}
 	s := state.Schedule{Channel: "C1", Task: "Translate new posts into English. Return only the translation."}
 	batch := watchBatch{count: 1, messages: []slack.Message{{Msg: slack.Msg{Timestamp: "123.1", Text: "こんにちは"}}}}
-	_, prompt := b.watchReport(s, batch, []string{"C1"}, "previous result")
-	for _, want := range []string{s.Task, "こんにちは", "previous result"} {
+	_, prompt := b.watchReport(s, batch, []string{"C1"})
+	for _, want := range []string{s.Task, "こんにちは"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("missing %q", want)
 		}
