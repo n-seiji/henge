@@ -13,11 +13,12 @@ import (
 var errDraining = errors.New("henge is draining for a restart")
 
 var triggerSourceNames = map[triggerSource]string{
-	mentionTrigger:   "mention",
-	messageTrigger:   "message",
-	followUpTrigger:  "follow_up",
-	pullWatchTrigger: "pull_watch",
-	scheduleTrigger:  "schedule",
+	mentionTrigger:      "mention",
+	messageTrigger:      "message",
+	followUpTrigger:     "follow_up",
+	pullWatchTrigger:    "pull_watch",
+	scheduleTrigger:     "schedule",
+	channelWatchTrigger: "channel_watch",
 }
 
 type drainer struct {
@@ -118,6 +119,16 @@ func (b *Bot) runDeferred(ctx context.Context, wg *sync.WaitGroup) {
 			continue
 		}
 		key := threadRef(request.Channel, request.ThreadTS)
+		if trigger.source == channelWatchTrigger {
+			schedule, active := b.reportSchedule(key)
+			if !active {
+				continue
+			}
+			if _, err := b.watchAccess(ctx, schedule); err != nil {
+				log.Printf("slackbot: skip deferred watch %q: %v", key, err)
+				continue
+			}
+		}
 		if _, seen := byThread[key]; !seen {
 			order = append(order, key)
 		}

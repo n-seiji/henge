@@ -116,7 +116,7 @@ func (s *fakeStore) TakeDueSchedules(now time.Time, next func(state.Schedule) ti
 	defer s.mu.Unlock()
 	var due []state.Schedule
 	for key, schedule := range s.schedules {
-		if !schedule.NextAt.After(now) {
+		if (schedule.Watch == nil || !schedule.Watch.Stopped) && !schedule.NextAt.After(now) {
 			due = append(due, schedule)
 			schedule.Runs++
 			schedule.NextAt = next(schedule)
@@ -402,6 +402,8 @@ func (fn roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error)
 }
 
 type fakeSlack struct {
+	oldest            string
+	history           []slack.Message
 	mu                sync.Mutex
 	channelInfos      map[string]ChannelInfo
 	channelInfoErr    error

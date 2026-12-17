@@ -69,6 +69,7 @@ func (b *Bot) stopThread(ctx context.Context, channel, threadTS, timestamp strin
 	}
 	stoppedWatches := b.stopPullWatches(channel, threadTS)
 	stoppedSchedule := b.stopSchedule(channel, threadTS)
+	stoppedWatch := b.stopChannelWatch(key)
 	stoppedReminders := b.stopReminders(channel, threadTS) > 0
 	stoppedDeferred := b.stopDeferred(channel, threadTS)
 	stoppedDoneWatches := b.stopDoneWatches(channel, threadTS)
@@ -84,7 +85,7 @@ func (b *Bot) stopThread(ctx context.Context, channel, threadTS, timestamp strin
 	if stoppedWatches {
 		stoppedParts = append(stoppedParts, b.text().pullWatchStoppedMessage)
 	}
-	if stoppedSchedule {
+	if stoppedSchedule || stoppedWatch {
 		stoppedParts = append(stoppedParts, b.text().scheduleStoppedMsg)
 	}
 	if stoppedReminders {

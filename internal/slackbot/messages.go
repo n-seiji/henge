@@ -96,6 +96,9 @@ type messages struct {
 	scheduleStartMessage      string
 	scheduleOriginLink        string
 	scheduleStoppedMsg        string
+	watchTitle                string
+	watchOverflow             string
+	homeChannelWatches        string
 	settingsBrokenNotice      string
 	shortcutForbidden         string
 	usageLowMessage           string
@@ -303,6 +306,9 @@ func japaneseCatalog(bot string) messages {
 		scheduleSourceNotice:      "⚠️ 定期実行は人の依頼への回答でだけ設定・変更できるため、指定を無視しました。",
 		scheduleStartMessage:      "🔁 定期実行（%s）: %s",
 		scheduleOriginLink:        "\n設定したスレッド: <%s|こちら>（止める場合はそこで「停止」と mention してください）",
+		watchTitle:                "🔁 監視: 新着%d件",
+		watchOverflow:             "ほか%d件は <%s|最古の投稿から確認>",
+		homeChannelWatches:        "🔁 チャンネル監視（次回）",
 		scheduleStoppedMsg:        "定期実行を止めました。",
 		settingsBrokenNotice:      "⚠️ " + bot + " の設定ファイルを読めません（%v）。直すまで、既定の設定で動き、SQL の書き込みはすべて止めます。",
 		shortcutForbidden:         "このメッセージについて " + bot + " に依頼する許可がありません。",
@@ -518,6 +524,9 @@ func englishCatalog(bot string) messages {
 		scheduleSourceNotice:      "⚠️ Schedules can only be set or changed in an answer to a person's request, so this one was ignored.",
 		scheduleStartMessage:      "🔁 Scheduled run (%s): %s",
 		scheduleOriginLink:        "\nSet in: <%s|this thread> (mention \"stop\" there to stop it)",
+		watchTitle:                "🔁 Watch: %d new messages",
+		watchOverflow:             "%d more <%s|from the oldest post>",
+		homeChannelWatches:        "🔁 Channel watches (next run)",
 		scheduleStoppedMsg:        "Stopped the schedule.",
 		settingsBrokenNotice:      "⚠️ I can't read the " + bot + " settings file (%v). Until it is fixed, I run with the defaults and stop all SQL writes.",
 		shortcutForbidden:         "You are not allowed to ask " + bot + " about this message.",

@@ -47,6 +47,10 @@ func (b *Bot) channelScope(ctx context.Context, channel string) channelScope {
 	if b.sharedWritable(channel) {
 		return channelScope{channel: channel}
 	}
+	return b.lookupChannelScope(ctx, channel)
+}
+
+func (b *Bot) lookupChannelScope(ctx context.Context, channel string) channelScope {
 	now := b.now()
 	b.scopeMu.Lock()
 	cached, ok := b.scopes[channel]
@@ -61,6 +65,10 @@ func (b *Bot) channelScope(ctx context.Context, channel string) channelScope {
 		// Closed rather than open: a wrong open guess would expose the channel.
 		return channelScope{area: workspace.Closed(channel), channel: channel, slackLimited: true, kind: "a channel whose type could not be checked"}
 	}
+	return b.cacheChannelScope(channel, info)
+}
+
+func (b *Bot) cacheChannelScope(channel string, info ChannelInfo) channelScope {
 	scope := channelScope{channel: channel, name: info.Name}
 	switch {
 	case info.External:
@@ -72,7 +80,7 @@ func (b *Bot) channelScope(ctx context.Context, channel string) channelScope {
 	if b.scopes == nil {
 		b.scopes = make(map[string]cachedScope)
 	}
-	b.scopes[channel] = cachedScope{scope: scope, expires: now.Add(channelScopeTTL)}
+	b.scopes[channel] = cachedScope{scope: scope, expires: b.now().Add(channelScopeTTL)}
 	b.scopeMu.Unlock()
 	return scope
 }

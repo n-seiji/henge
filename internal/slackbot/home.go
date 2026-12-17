@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -66,8 +67,19 @@ func (b *Bot) publishHome(ctx context.Context, userID string) {
 		}
 	}
 
-	var schedules []homeThread
+	var schedules, channels []homeThread
 	for _, schedule := range b.store.Schedules() {
+		if schedule.Watch != nil {
+			if !schedule.Watch.Stopped && b.channelAllowed(schedule.Channel) {
+				members, err := b.api.ChannelMembers(ctx, schedule.Channel)
+				if err != nil {
+					log.Printf("slackbot: watch members: %v", err)
+				} else if slices.Contains(members, userID) {
+					channels = append(channels, homeThread{channel: schedule.Channel, at: schedule.NextAt})
+				}
+			}
+			continue
+		}
 		if schedule.AuthorID == userID {
 			schedules = append(schedules, homeThread{channel: schedule.Channel, threadTS: schedule.ThreadTS, detail: scheduleSummary(b.text(), schedule)})
 		}
@@ -102,6 +114,9 @@ func (b *Bot) publishHome(ctx context.Context, userID string) {
 	sections = append(sections, b.homeSection(ctx, text, links, text.homeSchedules, schedules, func(item homeThread) string {
 		return item.detail
 	}))
+	if len(channels) > 0 {
+		sections = append(sections, b.homeSection(ctx, text, links, text.homeChannelWatches, channels, func(item homeThread) string { return formatFollowUpTime(item.at) }))
+	}
 	sections = append(sections, b.homeSection(ctx, text, links, text.homeReminders, reminders, func(item homeThread) string {
 		return formatFollowUpTime(item.at) + ": " + clipText(item.detail, 100)
 	}))
@@ -146,6 +161,9 @@ func (b *Bot) homeSection(ctx context.Context, text *messages, links map[string]
 }
 
 func (b *Bot) threadLink(ctx context.Context, text *messages, links map[string]string, channel, threadTS string) string {
+	if threadTS == "" {
+		return "<#" + channel + ">"
+	}
 	key := threadRef(channel, threadTS)
 	if link, ok := links[key]; ok {
 		return link

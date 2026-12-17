@@ -25,12 +25,13 @@ const (
 )
 
 type channelRule struct {
-	SystemPrompt string    `yaml:"system_prompt"`
-	ReadOnly     bool      `yaml:"read_only"`
-	GitHub       *bool     `yaml:"github"`
-	Repositories *[]string `yaml:"repositories"`
-	MCPServers   *[]string `yaml:"mcp_servers"`
-	SlackRead    string    `yaml:"slack_read"`
+	Watch        *watchRule `yaml:"watch"`
+	SystemPrompt string     `yaml:"system_prompt"`
+	ReadOnly     bool       `yaml:"read_only"`
+	GitHub       *bool      `yaml:"github"`
+	Repositories *[]string  `yaml:"repositories"`
+	MCPServers   *[]string  `yaml:"mcp_servers"`
+	SlackRead    string     `yaml:"slack_read"`
 }
 
 type channelRulesFile struct {
@@ -110,11 +111,11 @@ func (rule channelRule) limitLease(lease *workspace.Lease) []string {
 	return hidden
 }
 
-func (b *Bot) channelRule(channel string) (channelRule, error) {
+func (b *Bot) channelRule(channel string, sharedWritable bool) (channelRule, error) {
 	rules, err := readChannelRules(b.config.ChannelRulesFile)
 	if err != nil {
 		// Not stopped like the others: the approval channel is where the file gets fixed.
-		if b.sharedWritable(channel) {
+		if sharedWritable {
 			return channelRule{}, nil
 		}
 		// Fails instead of running without rules, which could drop a limit.
@@ -143,6 +144,11 @@ func readChannelRules(path string) (channelRulesFile, error) {
 		return rules, err
 	}
 	for channel, rule := range rules.Channels {
+		if rule.Watch != nil {
+			if err := rule.Watch.validate(channel); err != nil {
+				return rules, fmt.Errorf("channel rules %q: %s: watch: %w", path, channel, err)
+			}
+		}
 		switch rule.SlackRead {
 		case "", slackReadOwn, slackReadPublic:
 		default:
