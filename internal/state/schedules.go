@@ -9,15 +9,23 @@ import (
 
 const schedulesFilename = "schedules.json"
 
+type ChannelWatch struct {
+	Since    string   `json:"since"`
+	ReportTo string   `json:"report_to"`
+	SearchIn []string `json:"search_in,omitempty"`
+	Stopped  bool     `json:"stopped,omitempty"`
+}
+
 type Schedule struct {
-	Channel   string    `json:"channel"`
-	ThreadTS  string    `json:"thread_ts"`
-	AuthorID  string    `json:"author_id"`
-	Spec      string    `json:"spec"`
-	Task      string    `json:"task"`
-	NextAt    time.Time `json:"next_at"`
-	Runs      int       `json:"runs"`
-	CreatedAt time.Time `json:"created_at"`
+	Watch     *ChannelWatch `json:"watch,omitempty"`
+	Channel   string        `json:"channel"`
+	ThreadTS  string        `json:"thread_ts"`
+	AuthorID  string        `json:"author_id"`
+	Spec      string        `json:"spec"`
+	Task      string        `json:"task"`
+	NextAt    time.Time     `json:"next_at"`
+	Runs      int           `json:"runs"`
+	CreatedAt time.Time     `json:"created_at"`
 }
 
 func (s *Store) GetSchedule(threadKey string) (Schedule, bool) {
@@ -66,7 +74,7 @@ func (s *Store) TakeDueSchedules(now time.Time, next func(Schedule) time.Time) (
 	previous := make(map[string]Schedule)
 	var due []Schedule
 	for key, schedule := range s.schedules {
-		if schedule.NextAt.After(now) {
+		if (schedule.Watch != nil && schedule.Watch.Stopped) || schedule.NextAt.After(now) {
 			continue
 		}
 		previous[key] = schedule

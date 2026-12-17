@@ -75,6 +75,11 @@ func (b *Bot) applySchedule(trigger processingTrigger, output workOutput) string
 }
 
 func (b *Bot) nextOccurrence(schedule state.Schedule) time.Time {
+	if schedule.Watch != nil {
+		if interval, err := time.ParseDuration(schedule.Spec); err == nil && interval >= minWatchInterval {
+			return b.now().Add(interval)
+		}
+	}
 	spec, err := codex.ParseScheduleSpec(schedule.Spec)
 	if err != nil {
 		// Specs are saved in canonical form, so this means a hand-edited
@@ -87,7 +92,7 @@ func (b *Bot) nextOccurrence(schedule state.Schedule) time.Time {
 
 func (b *Bot) runSchedules(acceptCtx, turnCtx context.Context, wg *sync.WaitGroup) {
 	for {
-		due, err := b.store.TakeDueSchedules(b.now(), b.nextOccurrence)
+		due, err := b.dueSchedules()
 		if err != nil {
 			log.Printf("slackbot: take due schedules: %v", err)
 		}
@@ -102,6 +107,12 @@ func (b *Bot) runSchedules(acceptCtx, turnCtx context.Context, wg *sync.WaitGrou
 
 // Access is checked again, since the user or channel may have lost it since.
 func (b *Bot) fireSchedule(ctx context.Context, schedule state.Schedule) {
+	if schedule.Watch != nil {
+		if err := b.fireChannelWatch(ctx, schedule); err != nil {
+			log.Printf("slackbot: watch %s: %v", schedule.Channel, err)
+		}
+		return
+	}
 	threadKey := threadRef(schedule.Channel, schedule.ThreadTS)
 	if !b.userAllowed(schedule.AuthorID) || !b.conversationAllowed(schedule.Channel) {
 		log.Printf("slackbot: skip schedule %q: user %q or channel is no longer allowed", threadKey, schedule.AuthorID)
@@ -113,12 +124,8 @@ func (b *Bot) fireSchedule(ctx context.Context, schedule state.Schedule) {
 	} else {
 		log.Printf("slackbot: link schedule thread %q: %v", threadKey, err)
 	}
-	var timestamp string
-	if err := b.retrySlack(ctx, func() error {
-		var err error
-		timestamp, err = b.api.PostMessage(ctx, schedule.Channel, "", text)
-		return err
-	}); err != nil {
+	timestamp, err := b.announceSchedule(ctx, schedule.Channel, text)
+	if err != nil {
 		log.Printf("slackbot: announce schedule %q: %v", threadKey, err)
 		return
 	}
@@ -130,6 +137,16 @@ func (b *Bot) fireSchedule(ctx context.Context, schedule state.Schedule) {
 		threadTS:  timestamp,
 		message:   fmt.Sprintf(scheduleRunPrefix, schedule.Spec) + schedule.Task,
 	})
+}
+
+func (b *Bot) announceSchedule(ctx context.Context, channel, text string) (string, error) {
+	var ts string
+	err := b.retrySlack(ctx, func() error {
+		var err error
+		ts, err = b.api.PostMessage(ctx, channel, "", text)
+		return err
+	})
+	return ts, err
 }
 
 func (b *Bot) stopSchedule(channel, threadTS string) bool {

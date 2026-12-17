@@ -38,13 +38,13 @@ type cachedScope struct {
 	expires time.Time
 }
 
-func (b *Bot) channelScope(ctx context.Context, channel string) channelScope {
+func (b *Bot) channelScope(ctx context.Context, channel string, sharedWritable bool) channelScope {
 	// A DM reads public channels like an open channel: only its own user reads
 	// the answers.
 	if isDirectMessage(channel) {
 		return channelScope{area: workspace.Closed(channel), channel: channel}
 	}
-	if b.sharedWritable(channel) {
+	if sharedWritable {
 		return channelScope{channel: channel}
 	}
 	now := b.now()
@@ -61,6 +61,10 @@ func (b *Bot) channelScope(ctx context.Context, channel string) channelScope {
 		// Closed rather than open: a wrong open guess would expose the channel.
 		return channelScope{area: workspace.Closed(channel), channel: channel, slackLimited: true, kind: "a channel whose type could not be checked"}
 	}
+	return b.cacheChannelScope(channel, info)
+}
+
+func (b *Bot) cacheChannelScope(channel string, info ChannelInfo) channelScope {
 	scope := channelScope{channel: channel, name: info.Name}
 	switch {
 	case info.External:
@@ -72,7 +76,7 @@ func (b *Bot) channelScope(ctx context.Context, channel string) channelScope {
 	if b.scopes == nil {
 		b.scopes = make(map[string]cachedScope)
 	}
-	b.scopes[channel] = cachedScope{scope: scope, expires: now.Add(channelScopeTTL)}
+	b.scopes[channel] = cachedScope{scope: scope, expires: b.now().Add(channelScopeTTL)}
 	b.scopeMu.Unlock()
 	return scope
 }
