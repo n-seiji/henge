@@ -175,3 +175,20 @@ func TestWatchInPrivateApprovalChannelUsesOwnScope(t *testing.T) {
 		t.Fatal("monitor inherited approval privileges")
 	}
 }
+
+func TestWatchTaskControlsTheWork(t *testing.T) {
+	b := &Bot{teamURL: "https://slack.test/"}
+	s := state.Schedule{Channel: "C1", Task: "Translate new posts into English. Return only the translation."}
+	batch := watchBatch{count: 1, messages: []slack.Message{{Msg: slack.Msg{Timestamp: "123.1", Text: "こんにちは"}}}}
+	_, prompt := b.watchReport(s, batch, []string{"C1"}, "previous result")
+	for _, want := range []string{s.Task, "こんにちは", "previous result"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	for _, extra := range []string{"Search Slack", "Compare with", "Report key findings", "one per line", "with source links"} {
+		if strings.Contains(prompt, extra) {
+			t.Errorf("unexpected instruction %q in translation task", extra)
+		}
+	}
+}
