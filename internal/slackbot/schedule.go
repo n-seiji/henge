@@ -124,12 +124,8 @@ func (b *Bot) fireSchedule(ctx context.Context, schedule state.Schedule) {
 	} else {
 		log.Printf("slackbot: link schedule thread %q: %v", threadKey, err)
 	}
-	var timestamp string
-	if err := b.retrySlack(ctx, func() error {
-		var err error
-		timestamp, err = b.api.PostMessage(ctx, schedule.Channel, "", text)
-		return err
-	}); err != nil {
+	timestamp, err := b.announceSchedule(ctx, schedule.Channel, text)
+	if err != nil {
 		log.Printf("slackbot: announce schedule %q: %v", threadKey, err)
 		return
 	}
@@ -141,6 +137,16 @@ func (b *Bot) fireSchedule(ctx context.Context, schedule state.Schedule) {
 		threadTS:  timestamp,
 		message:   fmt.Sprintf(scheduleRunPrefix, schedule.Spec) + schedule.Task,
 	})
+}
+
+func (b *Bot) announceSchedule(ctx context.Context, channel, text string) (string, error) {
+	var ts string
+	err := b.retrySlack(ctx, func() error {
+		var err error
+		ts, err = b.api.PostMessage(ctx, channel, "", text)
+		return err
+	})
+	return ts, err
 }
 
 func (b *Bot) stopSchedule(channel, threadTS string) bool {

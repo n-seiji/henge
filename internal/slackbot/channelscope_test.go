@@ -62,7 +62,7 @@ func TestClosedChannelTurnsAreKeptApart(t *testing.T) {
 func TestDirectMessagesKeepFilesApartButReadPublicChannels(t *testing.T) {
 	api := &fakeSlack{}
 	bot := newTestBot(t, &fakeStore{claim: true}, api, completedRunner())
-	scope := bot.channelScope(context.Background(), "D1")
+	scope := bot.channelScope(context.Background(), "D1", false)
 	if scope.area != workspace.Closed("D1") || scope.slack() != (codex.SlackScope{Channel: "D1"}) {
 		t.Fatalf("DM scope = %+v, want its own area reading public channels", scope)
 	}
@@ -75,7 +75,7 @@ func TestApprovalChannelStaysOpen(t *testing.T) {
 	api := &fakeSlack{channelInfos: map[string]ChannelInfo{"CAPPROVAL": {Private: true}}}
 	bot := newTestBot(t, &fakeStore{claim: true}, api, completedRunner())
 	bot.config.ApprovalChannelID = "CAPPROVAL"
-	if scope := bot.channelScope(context.Background(), "CAPPROVAL"); !reflect.DeepEqual(scope, channelScope{channel: "CAPPROVAL"}) {
+	if scope := bot.channelScope(context.Background(), "CAPPROVAL", bot.sharedWritable("CAPPROVAL")); !reflect.DeepEqual(scope, channelScope{channel: "CAPPROVAL"}) {
 		t.Fatalf("approval channel scope = %+v, want open", scope)
 	}
 }
@@ -106,22 +106,22 @@ func TestChannelScopeIsCachedForAWhile(t *testing.T) {
 	now := time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC)
 	bot.now = func() time.Time { return now }
 
-	bot.channelScope(context.Background(), "C1")
-	bot.channelScope(context.Background(), "C1")
+	bot.channelScope(context.Background(), "C1", false)
+	bot.channelScope(context.Background(), "C1", false)
 	if api.channelInfoCalls != 1 {
 		t.Fatalf("ChannelInfo calls = %d, want 1 within the cache time", api.channelInfoCalls)
 	}
 	now = now.Add(channelScopeTTL + time.Second)
-	bot.channelScope(context.Background(), "C1")
+	bot.channelScope(context.Background(), "C1", false)
 	if api.channelInfoCalls != 2 {
 		t.Fatalf("ChannelInfo calls = %d, want a new lookup after the cache time", api.channelInfoCalls)
 	}
 
 	api.channelInfoErr = errors.New("ratelimited")
 	now = now.Add(channelScopeTTL + time.Second)
-	bot.channelScope(context.Background(), "C1")
+	bot.channelScope(context.Background(), "C1", false)
 	api.channelInfoErr = nil
-	bot.channelScope(context.Background(), "C1")
+	bot.channelScope(context.Background(), "C1", false)
 	if api.channelInfoCalls != 4 {
 		t.Fatalf("ChannelInfo calls = %d, want a failed lookup retried", api.channelInfoCalls)
 	}

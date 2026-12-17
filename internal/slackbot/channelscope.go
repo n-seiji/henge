@@ -38,19 +38,15 @@ type cachedScope struct {
 	expires time.Time
 }
 
-func (b *Bot) channelScope(ctx context.Context, channel string) channelScope {
+func (b *Bot) channelScope(ctx context.Context, channel string, sharedWritable bool) channelScope {
 	// A DM reads public channels like an open channel: only its own user reads
 	// the answers.
 	if isDirectMessage(channel) {
 		return channelScope{area: workspace.Closed(channel), channel: channel}
 	}
-	if b.sharedWritable(channel) {
+	if sharedWritable {
 		return channelScope{channel: channel}
 	}
-	return b.lookupChannelScope(ctx, channel)
-}
-
-func (b *Bot) lookupChannelScope(ctx context.Context, channel string) channelScope {
 	now := b.now()
 	b.scopeMu.Lock()
 	cached, ok := b.scopes[channel]

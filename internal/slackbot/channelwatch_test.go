@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -28,15 +27,14 @@ func TestWatchRules(t *testing.T) {
 func TestChannelWatch(t *testing.T) {
 	ctx := context.Background()
 	api := &fakeSlack{topTimestamp: "100.1", channelMembers: []string{"U1"}}
-	store := &fakeStore{claim: true}
-	runner := followUpRunner("known incident", "resolved")
-	b := newFollowUpBot(t, store, api, runner)
-	b.config.HengeHome = t.TempDir()
+	runner := followUpRunner("first translation", "second translation")
+	b := newFollowUpBot(t, &fakeStore{}, api, runner)
 	b.teamURL = "https://slack.test/"
-	b.config.ChannelRulesFile = writeChannelRules(t, "channels:\n  C1:\n    watch: {every: 1h, task: analyze, report_to: C2, search_in: [C3]}\n")
+	b.config.ChannelRulesFile = writeChannelRules(t, "channels:\n  C1:\n    watch: {every: 1h, task: Translate new posts into English, report_to: C2, search_in: [C3]}\n")
 	b.allowedChannels["C2"] = struct{}{}
+	dir := t.TempDir()
 	reopen := func() {
-		disk, err := state.NewStore(filepath.Join(b.config.HengeHome, "data", "state"))
+		disk, err := state.NewStore(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -62,29 +60,34 @@ func TestChannelWatch(t *testing.T) {
 		t.Fatal(home)
 	}
 	poll()
-	if runner.calls != 0 || len(api.posts) != 0 {
-		t.Fatal("ran without messages")
+	if api.oldest == "" || runner.calls != 0 || len(api.posts) != 0 || api.channelInfoCalls != 0 {
+		t.Fatalf("empty check: %d runs, %d posts, %d channel lookups", runner.calls, len(api.posts), api.channelInfoCalls)
 	}
 	api.history = []slack.Message{{Msg: slack.Msg{User: "UBOT", Timestamp: "122.1"}}}
 	poll()
-	if runner.calls != 0 || len(api.posts) != 0 {
-		t.Fatal("own post triggered the watch")
+	if runner.calls != 0 || len(api.posts) != 0 || api.channelInfoCalls != 0 {
+		t.Fatalf("own post: %d runs, %d posts, %d channel lookups", runner.calls, len(api.posts), api.channelInfoCalls)
 	}
 	api.history = []slack.Message{{Msg: slack.Msg{User: "UBOT", Text: "ignore", Timestamp: "123.2"}}, {Msg: slack.Msg{BotID: "BOTHER", Text: "alert", Timestamp: "123.1"}}}
 	poll()
 	if len(api.posts) != 2 || api.posts[0].channel != "C2" || api.posts[0].text != "🔁 監視: 新着1件" || api.posts[1].threadTS != "100.1" {
 		t.Fatalf("posts: %+v", api.posts)
 	}
-	for _, want := range []string{"analyze", "C1", "C3", "alert", "https://slack.test/archives/C1/p1231"} {
+	for _, want := range []string{"Translate new posts into English", "C1", "C3", "alert", "https://slack.test/archives/C1/p1231"} {
 		if !strings.Contains(runner.prompts[0], want) {
 			t.Errorf("missing %s", want)
+		}
+	}
+	for _, extra := range []string{"Search Slack", "Compare with", "Report key findings", "findings one per line", "with source links"} {
+		if strings.Contains(runner.prompts[0], extra) {
+			t.Errorf("unexpected instruction %q in translation task", extra)
 		}
 	}
 	reopen()
 	api.topTimestamp = "200.1"
 	api.history = []slack.Message{{Msg: slack.Msg{Text: "another", Timestamp: "124.1"}}}
 	poll()
-	if api.oldest != "123.2" || runner.calls != 2 || strings.Contains(runner.prompts[1], "known incident") {
+	if api.oldest != "123.2" || runner.calls != 2 || strings.Contains(runner.prompts[1], "first translation") {
 		t.Fatal("expected an independent run after restart")
 	}
 	b.HandleMessage(ctx, &slackevents.MessageEvent{Channel: "C2", ChannelType: "channel", User: "U1", ThreadTimeStamp: "100.1", TimeStamp: "300.1", Text: "停止"})
@@ -144,8 +147,13 @@ func TestWatchGuard(t *testing.T) {
 		{"C1", "", "C1", false},
 		{"C1", "C1", "C1", true},
 	} {
-		api := &fakeSlack{channelInfos: map[string]ChannelInfo{tc.private: {Private: true}}}
-		b := newFollowUpBot(t, &fakeStore{}, api, &fakeRunner{})
+		api := &fakeSlack{
+			channelInfos: map[string]ChannelInfo{tc.private: {Private: true}},
+			topTimestamp: "100.1",
+			history:      []slack.Message{{Msg: slack.Msg{Text: "alert", Timestamp: "99.1"}}},
+		}
+		runner := followUpRunner("checked")
+		b := newFollowUpBot(t, &fakeStore{claim: true}, api, runner)
 		b.allowedChannels["C2"] = struct{}{}
 		rules := "channels:\n  C1:\n    watch: {every: 1h, task: analyze, report_to: " + tc.report + ", search_in: [C3]}\n"
 		if tc.public == "C2" {
@@ -158,9 +166,13 @@ func TestWatchGuard(t *testing.T) {
 		if _, err := b.dueSchedules(); err != nil {
 			t.Fatal(err)
 		}
-		_, err := b.watchAccess(context.Background(), b.store.Schedules()[0])
-		if (err == nil) != tc.allowed {
-			t.Errorf("%+v: %v", tc, err)
+		b.fireSchedule(context.Background(), b.store.Schedules()[0])
+		if tc.allowed {
+			if runner.calls != 1 || len(api.posts) != 2 || api.posts[0].channel != tc.report || api.posts[1].channel != tc.report {
+				t.Errorf("%+v: %d runs, posts: %+v", tc, runner.calls, api.posts)
+			}
+		} else if runner.calls != 0 || len(api.posts) != 0 {
+			t.Errorf("%+v: %d runs, posts: %+v", tc, runner.calls, api.posts)
 		}
 	}
 }
@@ -169,7 +181,6 @@ func TestWatchInPrivateApprovalChannelUsesOwnScope(t *testing.T) {
 	api := &fakeSlack{channelInfos: map[string]ChannelInfo{"C1": {Private: true}}, topTimestamp: "100.1", history: []slack.Message{{Msg: slack.Msg{Text: "alert", Timestamp: "99.1"}}}}
 	runner := followUpRunner("checked")
 	b := newFollowUpBot(t, &fakeStore{claim: true}, api, runner)
-	b.config.HengeHome = t.TempDir()
 	b.config.ApprovalChannelID = "C1"
 	b.config.ChannelRulesFile = writeChannelRules(t, "channels:\n  C1:\n    watch: {every: 30m, task: analyze}\n")
 	if _, err := b.dueSchedules(); err != nil {
@@ -178,22 +189,5 @@ func TestWatchInPrivateApprovalChannelUsesOwnScope(t *testing.T) {
 	b.fireSchedule(context.Background(), b.store.Schedules()[0])
 	if runner.calls != 1 || !runner.access[0].Slack.OwnOnly || strings.Contains(runner.prompts[0], b.config.ChannelRulesFile) {
 		t.Fatal("monitor inherited approval privileges")
-	}
-}
-
-func TestWatchTaskControlsTheWork(t *testing.T) {
-	b := &Bot{teamURL: "https://slack.test/"}
-	s := state.Schedule{Channel: "C1", Task: "Translate new posts into English. Return only the translation."}
-	batch := watchBatch{count: 1, messages: []slack.Message{{Msg: slack.Msg{Timestamp: "123.1", Text: "こんにちは"}}}}
-	_, prompt := b.watchReport(s, batch, []string{"C1"})
-	for _, want := range []string{s.Task, "こんにちは"} {
-		if !strings.Contains(prompt, want) {
-			t.Errorf("missing %q", want)
-		}
-	}
-	for _, extra := range []string{"Search Slack", "Compare with", "Report key findings", "one per line", "with source links"} {
-		if strings.Contains(prompt, extra) {
-			t.Errorf("unexpected instruction %q in translation task", extra)
-		}
 	}
 }

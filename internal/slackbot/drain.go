@@ -124,7 +124,11 @@ func (b *Bot) runDeferred(ctx context.Context, wg *sync.WaitGroup) {
 			if !active {
 				continue
 			}
-			if _, err := b.watchAccess(ctx, schedule); err != nil {
+			rules, err := b.watchRules(schedule)
+			if err == nil {
+				_, err = b.watchAccess(ctx, schedule, rules)
+			}
+			if err != nil {
 				log.Printf("slackbot: skip deferred watch %q: %v", key, err)
 				continue
 			}

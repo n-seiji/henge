@@ -75,7 +75,7 @@ func (b *Bot) fireChannelWatch(ctx context.Context, s state.Schedule) error {
 		return nil
 	}
 	defer lock.Unlock()
-	names, err := b.watchAccess(ctx, s)
+	rules, err := b.watchRules(s)
 	if err != nil {
 		return err
 	}
@@ -86,14 +86,14 @@ func (b *Bot) fireChannelWatch(ctx context.Context, s state.Schedule) error {
 	if batch.count == 0 {
 		return b.advanceWatch(s, batch.latest)
 	}
+	names, err := b.watchAccess(ctx, s, rules)
+	if err != nil {
+		return err
+	}
 	dest := s.Watch.ReportTo
 	title, message := b.watchReport(s, batch, names)
-	var ts string
-	if err := b.retrySlack(ctx, func() error {
-		var err error
-		ts, err = b.api.PostMessage(ctx, dest, "", title)
-		return err
-	}); err != nil {
+	ts, err := b.announceSchedule(ctx, dest, title)
+	if err != nil {
 		return err
 	}
 	if err := b.store.SetThread(watchKey(threadRef(dest, ts)), watchID(s)); err != nil {

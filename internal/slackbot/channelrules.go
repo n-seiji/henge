@@ -145,6 +145,9 @@ func readChannelRules(path string) (channelRulesFile, error) {
 	}
 	for channel, rule := range rules.Channels {
 		if rule.Watch != nil {
+			if rule.Watch.ReportTo == "" {
+				rule.Watch.ReportTo = channel
+			}
 			if err := rule.Watch.validate(channel); err != nil {
 				return rules, fmt.Errorf("channel rules %q: %s: watch: %w", path, channel, err)
 			}

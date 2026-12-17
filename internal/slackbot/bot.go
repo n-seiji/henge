@@ -90,6 +90,7 @@ type Store interface {
 	DeleteFollowUp(threadKey string) (state.FollowUp, bool, error)
 	TakeDueFollowUps(now time.Time) ([]state.FollowUp, error)
 	FollowUps() []state.FollowUp
+	GetSchedule(threadKey string) (state.Schedule, bool)
 	SetSchedule(threadKey string, schedule state.Schedule) error
 	DeleteSchedule(threadKey string) (state.Schedule, bool, error)
 	TakeDueSchedules(now time.Time, next func(state.Schedule) time.Time) ([]state.Schedule, error)
@@ -347,10 +348,13 @@ func (b *Bot) HandleMessage(ctx context.Context, event *slackevents.MessageEvent
 		return
 	}
 
-	subscriptionKey := event.Channel + ":" + event.ThreadTimeStamp
-	if isStopCommand(event.Text) && b.isWatchReport(subscriptionKey) {
-		b.stopThread(ctx, event.Channel, event.ThreadTimeStamp, event.TimeStamp)
-		return
+	subscriptionKey := threadRef(event.Channel, event.ThreadTimeStamp)
+	stop := isStopCommand(event.Text)
+	if stop {
+		if _, ok := b.store.GetThread(watchKey(subscriptionKey)); ok {
+			b.stopThread(ctx, event.Channel, event.ThreadTimeStamp, event.TimeStamp)
+			return
+		}
 	}
 	now := b.now()
 	deleted, err := b.store.DeleteSubscriptionIfExpired(subscriptionKey, now)
@@ -366,7 +370,7 @@ func (b *Bot) HandleMessage(ctx context.Context, event *slackevents.MessageEvent
 		return
 	}
 
-	if isStopCommand(event.Text) {
+	if stop {
 		b.stopThread(ctx, event.Channel, event.ThreadTimeStamp, event.TimeStamp)
 		return
 	}
@@ -461,13 +465,7 @@ func (b *Bot) processTrigger(ctx context.Context, trigger processingTrigger) {
 		return
 	}
 	files := b.sharedFiles(ctx, trigger, threadMessages)
-	var scope channelScope
-	if trigger.source == channelWatchTrigger {
-		scope = b.lookupChannelScope(ctx, channel)
-	} else {
-		scope = b.channelScope(ctx, channel)
-	}
-	output, started, workErr := b.work(ctx, stopCtx, eventKey, channel, threadTS, threadKey, workspaceID, threadID, slackThread, files, scope, trigger)
+	output, started, workErr := b.work(ctx, stopCtx, eventKey, channel, threadTS, threadKey, workspaceID, threadID, slackThread, files, trigger)
 	if !started && errors.Is(workErr, errDraining) && stopCtx.Err() == nil {
 		b.deferRequest(ctx, trigger)
 		return
@@ -601,7 +599,7 @@ func (o workOutput) attachmentNotice(text *messages) string {
 }
 
 // started false means nothing was run and the event may be retried.
-func (b *Bot) work(ctx, stopCtx context.Context, eventKey, channel, threadTS, threadKey, workspaceID, threadID, slackThread string, files []ThreadMessage, scope channelScope, trigger processingTrigger) (output workOutput, started bool, err error) {
+func (b *Bot) work(ctx, stopCtx context.Context, eventKey, channel, threadTS, threadKey, workspaceID, threadID, slackThread string, files []ThreadMessage, trigger processingTrigger) (output workOutput, started bool, err error) {
 	// Work still waiting for its turn when a restart begins is deferred
 	// rather than started, so the restart only waits for running turns.
 	if b.draining() {
@@ -612,6 +610,7 @@ func (b *Bot) work(ctx, stopCtx context.Context, eventKey, channel, threadTS, th
 	if err != nil {
 		return workOutput{}, false, err
 	}
+	scope := b.channelScope(ctx, channel, sharedWritable)
 	scope.rule = rule
 	waitCtx, stopWaiting := b.untilDrain(stopCtx)
 	release, err := b.acquireWork(waitCtx, threadKey, channel, threadTS)

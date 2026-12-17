@@ -16,8 +16,6 @@ import (
 
 const minWatchInterval = 30 * time.Minute
 
-func watchChannelID(id string) bool { return memory.ValidChannelID(id) && !isDirectMessage(id) }
-
 type watchRule struct {
 	Every    string   `yaml:"every"`
 	Task     string   `yaml:"task"`
@@ -26,8 +24,8 @@ type watchRule struct {
 }
 
 func (w watchRule) validate(channel string) error {
-	for _, id := range append([]string{channel, w.destination(channel)}, w.SearchIn...) {
-		if !watchChannelID(id) {
+	for _, id := range append([]string{channel, w.ReportTo}, w.SearchIn...) {
+		if !memory.ValidChannelID(id) || isDirectMessage(id) {
 			return fmt.Errorf("invalid channel ID %q", id)
 		}
 	}
@@ -43,17 +41,10 @@ func (w watchRule) validate(channel string) error {
 	return nil
 }
 
-func (w watchRule) destination(channel string) string {
-	if w.ReportTo != "" {
-		return w.ReportTo
-	}
-	return channel
-}
-
 func watchKey(channel string) string { return "watch:" + channel }
 
 func (w watchRule) matches(s state.Schedule) bool {
-	return s.Watch != nil && s.Spec == w.Every && s.Task == w.Task && s.Watch.ReportTo == w.destination(s.Channel) && slices.Equal(s.Watch.SearchIn, w.SearchIn)
+	return s.Watch != nil && s.Spec == w.Every && s.Task == w.Task && s.Watch.ReportTo == w.ReportTo && slices.Equal(s.Watch.SearchIn, w.SearchIn)
 }
 
 func (b *Bot) dueSchedules() ([]state.Schedule, error) {
@@ -69,13 +60,8 @@ func (b *Bot) dueSchedules() ([]state.Schedule, error) {
 }
 
 func (b *Bot) syncWatches(rules channelRulesFile) error {
-	current := map[string]state.Schedule{}
 	for _, s := range b.store.Schedules() {
-		if s.Watch == nil {
-			continue
-		}
-		current[s.Channel] = s
-		if rules.Channels[s.Channel].Watch == nil {
+		if s.Watch != nil && rules.Channels[s.Channel].Watch == nil {
 			if _, _, err := b.store.DeleteSchedule(watchKey(s.Channel)); err != nil {
 				return err
 			}
@@ -83,8 +69,11 @@ func (b *Bot) syncWatches(rules channelRulesFile) error {
 	}
 	for channel, rule := range rules.Channels {
 		w := rule.Watch
-		old := current[channel]
-		if w == nil || w.matches(old) {
+		if w == nil {
+			continue
+		}
+		old, _ := b.store.GetSchedule(watchKey(channel))
+		if w.matches(old) {
 			continue
 		}
 		now := b.now()
@@ -92,7 +81,7 @@ func (b *Bot) syncWatches(rules channelRulesFile) error {
 		if old.Watch != nil && !old.Watch.Stopped {
 			since = old.Watch.Since
 		}
-		s := state.Schedule{Channel: channel, Spec: w.Every, Task: w.Task, CreatedAt: now, Watch: &state.ChannelWatch{Since: since, ReportTo: w.destination(channel), SearchIn: w.SearchIn}}
+		s := state.Schedule{Channel: channel, Spec: w.Every, Task: w.Task, CreatedAt: now, Watch: &state.ChannelWatch{Since: since, ReportTo: w.ReportTo, SearchIn: w.SearchIn}}
 		s.NextAt = b.nextOccurrence(s)
 		if err := b.store.SetSchedule(watchKey(channel), s); err != nil {
 			return err
@@ -102,17 +91,8 @@ func (b *Bot) syncWatches(rules channelRulesFile) error {
 }
 
 func (b *Bot) watchSchedule(channel string) (state.Schedule, bool) {
-	for _, s := range b.store.Schedules() {
-		if s.Watch != nil && s.Channel == channel && !s.Watch.Stopped {
-			return s, true
-		}
-	}
-	return state.Schedule{}, false
-}
-
-func (b *Bot) isWatchReport(key string) bool {
-	_, ok := b.store.GetThread(watchKey(key))
-	return ok
+	s, _ := b.store.GetSchedule(watchKey(channel))
+	return s, s.Watch != nil && !s.Watch.Stopped
 }
 
 func (b *Bot) reportSchedule(key string) (state.Schedule, bool) {
@@ -144,16 +124,24 @@ func (b *Bot) stopChannelWatch(key string) bool {
 
 func watchID(s state.Schedule) string { return fmt.Sprintf("%s:%d", s.Channel, s.CreatedAt.UnixNano()) }
 
-func (b *Bot) watchAccess(ctx context.Context, s state.Schedule) ([]string, error) {
+func (b *Bot) watchRules(s state.Schedule) (channelRulesFile, error) {
 	rules, err := readChannelRules(b.config.ChannelRulesFile)
 	if err != nil {
-		return nil, err
+		return rules, err
 	}
 	w := rules.Channels[s.Channel].Watch
 	if w == nil || !w.matches(s) {
-		return nil, errors.New("watch changed")
+		return rules, errors.New("watch changed")
 	}
-	dest := s.Watch.ReportTo
+	if !b.channelAllowed(s.Channel) || !b.channelAllowed(w.ReportTo) {
+		return rules, errors.New("watch channel or destination is no longer allowed")
+	}
+	return rules, nil
+}
+
+func (b *Bot) watchAccess(ctx context.Context, s state.Schedule, rules channelRulesFile) ([]string, error) {
+	w := s.Watch
+	dest := w.ReportTo
 	cross := dest != s.Channel || slices.ContainsFunc(w.SearchIn, func(other string) bool { return other != s.Channel })
 	var names []string
 	seen := map[string]bool{}
@@ -162,9 +150,6 @@ func (b *Bot) watchAccess(ctx context.Context, s state.Schedule) ([]string, erro
 			continue
 		}
 		seen[id] = true
-		if (id == s.Channel || id == dest) && !b.channelAllowed(id) {
-			return nil, fmt.Errorf("channel %s is not allowed", id)
-		}
 		info, err := b.api.ChannelInfo(ctx, id)
 		if err != nil {
 			return nil, err

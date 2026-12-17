@@ -93,6 +93,13 @@ func (s *fakeStore) FollowUps() []state.FollowUp {
 	return followUps
 }
 
+func (s *fakeStore) GetSchedule(key string) (state.Schedule, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	schedule, ok := s.schedules[key]
+	return schedule, ok
+}
+
 func (s *fakeStore) SetSchedule(threadKey string, schedule state.Schedule) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1937,6 +1944,7 @@ func (s *looseStore) DeleteFollowUp(string) (state.FollowUp, bool, error) {
 	return state.FollowUp{}, false, nil
 }
 func (s *looseStore) TakeDueFollowUps(time.Time) ([]state.FollowUp, error) { return nil, nil }
+func (s *looseStore) GetSchedule(string) (state.Schedule, bool)            { return state.Schedule{}, false }
 func (s *looseStore) SetSchedule(string, state.Schedule) error             { return nil }
 func (s *looseStore) DeleteSchedule(string) (state.Schedule, bool, error) {
 	return state.Schedule{}, false, nil
