@@ -24,6 +24,8 @@ internal/
   attachment/         checking attachments
   github/             reading PRs, and credentials
   sqlguard/           sits in front of MCP servers and limits SQL to reads
+  secretref/          reading secrets that a setting names (Keychain, 1Password)
+  slackguard/         sits in front of the Slack MCP server and limits it to the current channel and public ones
   slackfmt/           splitting and formatting for Slack
 ```
 
