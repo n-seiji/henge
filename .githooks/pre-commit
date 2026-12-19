@@ -1,2 +1,6 @@
 #!/bin/sh
-exec .githooks/scan --staged
+.githooks/scan --staged || exit 1
+# Hooks may run without mise on PATH; skip then rather than block.
+command -v mise >/dev/null 2>&1 || exit 0
+# Lints the working tree, not the staged content: an unstaged, unformatted .go file blocks the commit.
+mise run lint
