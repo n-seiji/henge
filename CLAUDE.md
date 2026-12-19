@@ -12,4 +12,4 @@ This repository is public. `.githooks/scan` catches credentials and the words in
 
 ## Language
 
-Documentation, code comments and prompts are in English.
+Documentation, code comments and prompts are in English; Japanese is allowed only in strings shown to Slack users, in the Japanese commands and reply headings the bot matches, and in tests that check them.
